@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   aiApi,
   type AiProvider,
   type LocalModel,
   ollamaApi,
+  openResource,
   type PullProgress,
   type Settings,
   settingsApi,
@@ -68,6 +68,19 @@ export function SettingsPage({ settings, onSettingsChange, onSnippetsChanged, sy
       </div>
       <div className="page-scroll settings">
         {note && <p className={note.error ? "error" : "notice"}>{note.text}</p>}
+
+        <section className="settings-card">
+          <h2>SSH sessions</h2>
+          <label className="setting-row">
+            Keep new terminals running on the server (tmux)
+            <input type="checkbox" checked={settings.persistentSsh}
+              onChange={(e) => void update({ persistentSsh: e.target.checked })} />
+          </label>
+          <p className="muted small">
+            Requires tmux on the remote server. Reconnect in the same tab to resume.
+            Closing a tab leaves its shell running. Type exit to end it.
+          </p>
+        </section>
 
         <SyncSettings sync={sync} onNote={(text) => setNote({ text })} />
 
@@ -235,7 +248,7 @@ function OllamaSettings({ settings, update }: { settings: Settings; update: Upda
     <>
       <p className="muted">
         Runs an open model on this computer with{" "}
-        <button className="link" onClick={() => openUrl("https://ollama.com/download")}>
+        <button className="link" onClick={() => openResource("ollama").catch((e) => setError(String(e)))}>
           Ollama
         </button>
         . Free, private and works offline — answers take a few seconds longer than the cloud.
@@ -247,7 +260,7 @@ function OllamaSettings({ settings, update }: { settings: Settings; update: Upda
           <ol>
             <li>
               Download and install it from{" "}
-              <button className="link" onClick={() => openUrl("https://ollama.com/download")}>
+              <button className="link" onClick={() => openResource("ollama").catch((e) => setError(String(e)))}>
                 ollama.com/download
               </button>
               {IS_MAC && (

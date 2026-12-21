@@ -1,6 +1,9 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+export const openResource = (resource: "githubToken" | "ollama") =>
+  invoke<void>("open_resource", { resource });
+
 export type AuthMethod = "password" | "key" | "agent";
 
 export interface Host {
@@ -33,6 +36,7 @@ export interface Settings {
   aiModel: string;
   aiIncludeOutput: boolean;
   librarySeeded: boolean;
+  persistentSsh: boolean;
   theme: string;
 }
 
@@ -282,6 +286,7 @@ export class SshSession {
     /** Remote OS detected while connecting, "local" for a local shell, or null. */
     public readonly os: string | null,
     private readonly backend: ShellBackend = "ssh",
+    public readonly resumeId: string | null = null,
   ) {}
 
   /** Opens the user's own shell on this computer. */
@@ -296,19 +301,21 @@ export class SshSession {
     return session;
   }
 
-  static async open(request: ConnectRequest, cols = 120, rows = 32): Promise<SshSession> {
+  static async open(request: ConnectRequest, persistent = false, resumeId: string | null = null, cols = 120, rows = 32): Promise<SshSession> {
     let session: SshSession | null = null;
     const early: SshEvent[] = [];
     const channel = new Channel<SshEvent>();
     channel.onmessage = (msg) => (session ? session.handle(msg) : early.push(msg));
 
-    const opened = await invoke<{ id: string; os: string | null }>("ssh_connect", {
+    const opened = await invoke<{ id: string; os: string | null; resumeId: string | null }>("ssh_connect", {
+      persistent,
+      resumeId,
       request,
       cols,
       rows,
       onEvent: channel,
     });
-    session = new SshSession(opened.id, opened.os);
+    session = new SshSession(opened.id, opened.os, "ssh", opened.resumeId);
     early.forEach((msg) => session!.handle(msg));
     return session;
   }

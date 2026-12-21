@@ -163,3 +163,17 @@ src-tauri/src/
 
 Har bir SSH sessiya alohida tokio task'da ishlaydi. UI kiritishni `ssh_write` orqali yuboradi,
 chiqish esa Tauri IPC `Channel` orqali oqim sifatida keladi.
+
+### SSH sessiyasini saqlash
+
+Tarmoq uzilsa, ilova ochiq va internet mavjud bo‘lganda 1,5 / 3 / 6 / 12 / 24 soniya
+oraliqlar bilan qayta ulanishga urinadi. Oddiy shell qayta ulansa, yangi jarayon boshlanadi.
+Parol yoki server kalitini tasdiqlash kerak bo‘lsa, Reconnect orqali qo‘lda ulang.
+
+Avvalgi shell va jarayonlar kerak bo‘lsa, serverda tmux mavjudligiga ishonch hosil qiling.
+Settings → SSH sessions → Keep new terminals running on the server sozlamasini yoqing
+va yangi tab oching. Bu sozlama o‘sha qurilmadagi barcha yangi SSH terminallariga qo‘llanadi.
+Tarmoq qaytgach shu tab avvalgi tmux sessiyasiga ulanadi. Tabni yopish serverdagi
+shell’ni tugatmaydi. Ish tugagach, ayniqsa root bilan ishlaganda, exit orqali chiqing.
+Tab yopilgan bo‘lsa, serverda tmux ls orqali sessiya nomini topish mumkin.
+Server qayta ishga tushsa yoki sessiya tugatilsa, ilova jarayonlarni tiklay olmaydi.

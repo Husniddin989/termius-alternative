@@ -379,10 +379,12 @@ async fn ssh_connect(
     cols: u32,
     rows: u32,
     on_event: Channel<SshEvent>,
+    persistent: Option<bool>,
+    resume_id: Option<String>,
 ) -> CmdResult<ssh::Opened> {
     state
         .sessions
-        .open(request, &state.ctx, cols, rows, on_event)
+        .open(request, &state.ctx, (cols, rows), on_event, persistent.unwrap_or(false), resume_id)
         .await
         .map_err(err)
 }
@@ -564,10 +566,26 @@ fn http_client() -> anyhow::Result<reqwest::Client> {
     Ok(builder.build()?)
 }
 
+// The UI needs exactly two external destinations, never arbitrary paths.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Resource {
+    GithubToken,
+    Ollama,
+}
+
+#[tauri::command]
+async fn open_resource(resource: Resource) -> CmdResult<()> {
+    let url = match resource {
+        Resource::GithubToken => "https://github.com/settings/tokens/new?scopes=gist&description=Myterm%20sync",
+        Resource::Ollama => "https://ollama.com/download",
+    };
+    webbrowser::open(url).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -591,6 +609,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            open_resource,
             hosts_list,
             hosts_save,
             hosts_delete,

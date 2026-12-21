@@ -40,6 +40,7 @@ import {
 import { forgetSessionAuth, useConnector } from "./useConnector";
 import { IS_MOBILE } from "./platform";
 import { useSync } from "./useSync";
+import { networkFailure, retryDelay } from "./recovery";
 import "./App.css";
 
 interface TerminalTab {
@@ -52,6 +53,8 @@ interface TerminalTab {
   closed: boolean;
   /** Dropped by the network rather than ended by the user (exit, logout). */
   lost: boolean;
+  retries?: number;
+  retrySince?: number;
 }
 
 declare global {
@@ -96,6 +99,7 @@ export default function App() {
     aiModel: "claude-opus-5-5",
     aiIncludeOutput: false,
     librarySeeded: true,
+    persistentSsh: false,
     theme: storedThemeId(),
   });
   const [theme, setTheme] = useState<Theme>(() => applyTheme(storedThemeId()));
@@ -170,7 +174,7 @@ export default function App() {
   };
 
   const openTerminal = async (host: Host) => {
-    const session = await connectWith(host, (req) => SshSession.open(req));
+    const session = await connectWith(host, (req) => SshSession.open(req, settings.persistentSsh));
     if (!session) return;
     const os = session.os ?? host.os ?? null;
     setTabs((t) => [...t, { key: session.id, title: host.label, os, host, session, closed: false, lost: false }]);
@@ -221,38 +225,52 @@ export default function App() {
   tabsRef.current = tabs;
   const hostsRef = useRef(hosts);
   hostsRef.current = hosts;
-  const reconnectRef = useRef<(key: string, silent?: boolean) => Promise<void>>(async () => {});
-
-  const markClosed = useCallback((key: string, reason: string | null) => {
-    const lost = reason === "connection lost";
-    setTabs((t) => t.map((tab) => (tab.key === key ? { ...tab, closed: true, lost } : tab)));
-    // Phones switch networks all the time: try once on our own while the app is on screen.
-    if (lost && IS_MOBILE && document.visibilityState === "visible")
-      setTimeout(() => void reconnectRef.current(key, true), 1500);
+  const markClosed = useCallback((key: string, id: string, reason: string | null) => {
+    setTabs((tabs) => tabs.map((tab) => tab.key === key && tab.session.id === id
+      ? { ...tab, closed: true, lost: !!tab.host && networkFailure(reason), retries: 0, retrySince: Date.now() }
+      : tab));
   }, []);
 
   const reconnecting = useRef(new Set<string>());
+  const cancelled = useRef(new Set<string>());
   const reconnect = useCallback(
     async (key: string, silent = false) => {
       const tab = tabsRef.current.find((t) => t.key === key);
-      if (!tab || !tab.closed || reconnecting.current.has(key)) return;
+      if (!tab?.closed || reconnecting.current.has(key)) return;
+      if (silent && (!tab.lost || !tab.host || document.hidden || !navigator.onLine)) return;
       reconnecting.current.add(key);
       try {
         const host = tab.host && (hostsRef.current.find((h) => h.id === tab.host!.id) ?? tab.host);
+        if (tab.host && host && (host.host !== tab.host.host || host.port !== tab.host.port ||
+            host.username !== tab.host.username || host.jumpHostId !== tab.host.jumpHostId ||
+            (tab.host.id && !hostsRef.current.some((h) => h.id === tab.host!.id)))) {
+          throw new Error("Host changed or was removed. Open a new tab.");
+        }
+        const resumeId = tab.lost ? tab.session.resumeId : null;
         const session = host
-          ? await connectWith(host, (req) => SshSession.open(req), { silent })
+          ? await connectWith(host, (req) => SshSession.open(req, !!resumeId || settings.persistentSsh, resumeId), { silent })
           : await SshSession.openLocal();
         if (!session) return;
-        setTabs((t) => t.map((x) => (x.key === key ? { ...x, session, closed: false, lost: false } : x)));
+        if (cancelled.current.has(key)) {
+          await session.close();
+          return;
+        }
+        setTabs((tabs) => tabs.map((x) => x.key === key
+          ? { ...x, session, closed: false, lost: false, retries: 0 } : x));
       } catch (e) {
-        if (!silent) await message(String(e), { title: "Reconnect", kind: "error" });
+        if (silent) {
+          setTabs((tabs) => tabs.map((x) => x.key === key && x.session === tab.session
+            ? { ...x, retrySince: Date.now(), retries: networkFailure(e) ? (x.retries ?? 0) + 1 : Infinity } : x));
+        } else {
+          await message(String(e), { title: "Reconnect", kind: "error" });
+        }
       } finally {
+        cancelled.current.delete(key);
         reconnecting.current.delete(key);
       }
     },
-    [connectWith],
+    [connectWith, settings.persistentSsh],
   );
-  reconnectRef.current = reconnect;
 
   // Android: a foreground service keeps the app alive while sessions are open.
   const openCount = tabs.filter((t) => !t.closed).length;
@@ -260,18 +278,34 @@ export default function App() {
     window.AndroidSessions?.setCount(openCount);
   }, [openCount]);
 
-  // Back in the app after the network dropped a session: reconnect quietly.
+  // One timer per dropped SSH tab. Never replay terminal input.
   useEffect(() => {
-    if (!IS_MOBILE) return;
-    const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      for (const t of tabsRef.current) if (t.closed && t.lost) void reconnect(t.key, true);
+    const timers: number[] = [];
+    const schedule = () => {
+      timers.splice(0).forEach((timer) => window.clearTimeout(timer));
+      for (const tab of tabs) {
+        if (!tab.closed || !tab.lost || !tab.host) continue;
+        const ms = retryDelay(tab.retries ?? 0, !document.hidden, navigator.onLine);
+        if (ms !== null) {
+          const remaining = ms - (Date.now() - (tab.retrySince ?? Date.now()));
+          timers.push(window.setTimeout(() => void reconnect(tab.key, true), Math.max(0, Math.min(ms, remaining))));
+        }
+      }
     };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [reconnect]);
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("online", schedule);
+    window.addEventListener("offline", schedule);
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("online", schedule);
+      window.removeEventListener("offline", schedule);
+    };
+  }, [tabs, reconnect]);
 
   const closeTab = (key: string) => {
+    if (reconnecting.current.has(key)) cancelled.current.add(key);
     tabs.find((t) => t.key === key)?.session.close();
     const rest = tabs.filter((t) => t.key !== key);
     setTabs(rest);
@@ -412,7 +446,7 @@ export default function App() {
             includeOutput={settings.aiIncludeOutput}
             termTheme={termTheme}
             aiLabel={settings.aiProvider === "ollama" ? `local · ${settings.ollamaModel}` : settings.aiModel}
-            onClosed={(reason) => markClosed(tab.key, reason)}
+            onClosed={(reason) => markClosed(tab.key, tab.session.id, reason)}
             onReconnect={() => reconnect(tab.key)}
             onSnippetSaved={reloadSnippets}
           />

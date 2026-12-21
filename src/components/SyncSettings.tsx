@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { confirm } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openResource } from "../api";
 import type { SyncControl } from "../useSync";
 import { Field } from "./DetailsPanel";
 import { EyeIcon, EyeOffIcon, KeyIcon, LockIcon, RefreshIcon } from "./icons";
-
-const TOKEN_URL = "https://github.com/settings/tokens/new?scopes=gist&description=Myterm%20sync";
 
 function ago(at: number) {
   const s = Math.max(0, Math.round((Date.now() - at) / 1000));
@@ -106,7 +104,7 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
       <ol className="steps muted small">
         <li>
           Create a GitHub token with only the <b>gist</b> permission:{" "}
-          <button className="link" onClick={() => openUrl(TOKEN_URL)}>
+          <button className="link" onClick={() => openResource("githubToken").catch((e) => setError(String(e)))}>
             open GitHub
           </button>
         </li>

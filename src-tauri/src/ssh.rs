@@ -36,6 +36,15 @@ type Connections = Arc<Mutex<HashMap<String, Arc<Connection>>>>;
 pub struct Opened {
     pub id: String,
     pub os: Option<String>,
+    pub resume_id: Option<String>,
+}
+
+// Only canonical UUIDs enter a remote command. Never recreate a missing
+// shell during recovery: the user must know when their process ended.
+fn tmux_command(id: &str, resume: bool) -> anyhow::Result<String> {
+    let uuid = uuid::Uuid::parse_str(id)?;
+    let verb = if resume { "attach-session -d -t =" } else { "new-session -s " };
+    Ok(format!("exec tmux {verb}myterm-{uuid}"))
 }
 
 #[derive(Default)]
@@ -50,9 +59,10 @@ impl SessionManager {
         &self,
         req: ConnectRequest,
         ctx: &ConnectContext,
-        cols: u32,
-        rows: u32,
+        (cols, rows): (u32, u32),
         on_event: Channel<SshEvent>,
+        persistent: bool,
+        resume_id: Option<String>,
     ) -> anyhow::Result<Opened> {
         let conn = Arc::new(establish(req, ctx).await?);
         let os = conn.detect_os().await;
@@ -60,9 +70,19 @@ impl SessionManager {
         channel
             .request_pty(false, "xterm-256color", cols, rows, 0, 0, &[])
             .await?;
-        channel.request_shell(false).await?;
-
         let id = uuid::Uuid::new_v4().to_string();
+        let resume_id = if persistent || resume_id.is_some() {
+            let name = resume_id.as_deref().unwrap_or(&id);
+            let command = tmux_command(name, resume_id.is_some())?;
+            // A missing tmux prints an explicit error instead of silently
+            // opening a nonpersistent shell.
+            let check = "command -v tmux >/dev/null 2>&1 || { echo 'tmux unavailable. Disable persistent sessions in Settings or use a server with tmux.'; exit 127; }";
+            channel.exec(false, format!("{check}; {command}")).await?;
+            Some(name.to_owned())
+        } else {
+            channel.request_shell(false).await?;
+            None
+        };
         let (tx, mut rx) = mpsc::unbounded_channel::<Command>();
         self.sessions.lock().await.insert(id.clone(), tx);
         self.connections.lock().await.insert(id.clone(), conn.clone());
@@ -76,7 +96,7 @@ impl SessionManager {
                     cmd = rx.recv() => match cmd {
                         Some(Command::Input(bytes)) => {
                             if let Err(e) = channel.data(&bytes[..]).await {
-                                break Some(e.to_string());
+                                break Some(if conn.handle.is_closed() { "connection lost".to_owned() } else { e.to_string() });
                             }
                         }
                         Some(Command::Resize { cols, rows }) => {
@@ -108,7 +128,7 @@ impl SessionManager {
             let _ = on_event.send(SshEvent::Closed { reason });
         });
 
-        Ok(Opened { id, os })
+        Ok(Opened { id, os, resume_id })
     }
 
     async fn send(&self, id: &str, cmd: Command) -> anyhow::Result<()> {
@@ -172,6 +192,94 @@ mod tests {
     use std::time::Duration;
     use tauri::ipc::InvokeResponseBody;
 
+    #[test]
+    fn reconnect_attaches_to_only_the_original_session() {
+        let id = uuid::Uuid::new_v4().to_string();
+        assert_eq!(tmux_command(&id, false).unwrap(), format!("exec tmux new-session -s myterm-{id}"));
+        assert_eq!(tmux_command(&id, true).unwrap(), format!("exec tmux attach-session -d -t =myterm-{id}"));
+        assert!(tmux_command("not a session", true).is_err());
+    }
+
+    // Loopback only. Simulates a remote session manager without running shell commands.
+    #[tokio::test]
+    async fn dropped_transport_reconnects_with_same_tmux_name() {
+        use russh::{server, ChannelId};
+        use tokio::time::timeout;
+        struct Peer(mpsc::UnboundedSender<String>);
+        impl server::Handler for Peer {
+            type Error = russh::Error;
+            async fn auth_password(&mut self, _: &str, _: &str) -> Result<server::Auth, Self::Error> {
+                Ok(server::Auth::Accept)
+            }
+            async fn channel_open_session(
+                &mut self, _: russh::Channel<server::Msg>, reply: server::ChannelOpenHandle,
+                _: &mut server::Session,
+            ) -> Result<(), Self::Error> {
+                reply.accept().await;
+                Ok(())
+            }
+            async fn exec_request(
+                &mut self, ch: ChannelId, data: &[u8], session: &mut server::Session,
+            ) -> Result<(), Self::Error> {
+                let cmd = String::from_utf8_lossy(data);
+                if cmd.contains("exec tmux") {
+                    self.0.send(cmd.into_owned()).unwrap();
+                } else {
+                    session.channel_success(ch)?;
+                    session.data(ch, b"linux".to_vec())?;
+                    session.eof(ch)?;
+                    session.close(ch)?;
+                }
+                Ok(())
+            }
+        }
+        let ctx = testing::context();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let req = ConnectRequest {
+            target: crate::conn::Target {
+                host: "127.0.0.1".into(), port, username: "fixture".into(),
+                auth: crate::conn::Auth::Password { password: "test".into() },
+            },
+            jump: None,
+        };
+        let cfg = Arc::new(server::Config {
+            keys: vec![russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap()],
+            ..Default::default()
+        });
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (sockets, mut drops) = mpsc::unbounded_channel();
+        let task = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (stream, _) = listener.accept().await.unwrap();
+                let socket = stream.into_std().unwrap();
+                sockets.send(socket.try_clone().unwrap()).unwrap();
+                let stream = tokio::net::TcpStream::from_std(socket).unwrap();
+                let running = server::run_stream(cfg.clone(), stream, Peer(tx.clone())).await.unwrap();
+                tokio::spawn(async move { let _ = running.await; });
+            }
+        });
+        let manager = SessionManager::default();
+        let (events, output) = collecting_channel();
+        timeout(Duration::from_secs(12), async {
+            let first = manager.open(req.clone(), &ctx, (80, 24), events, true, None).await.unwrap();
+            let name = first.resume_id.unwrap();
+            assert!(rx.recv().await.unwrap().ends_with(&tmux_command(&name, false).unwrap()));
+            drops.recv().await.unwrap().shutdown(std::net::Shutdown::Both).unwrap();
+            while !output.lock().unwrap().contains("closed") {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            assert!(output.lock().unwrap().contains("connection lost"));
+            assert!(manager.sessions.lock().await.is_empty());
+            let next = manager.open(req, &ctx, (80, 24), collecting_channel().0, true, Some(name.clone())).await.unwrap();
+            assert_ne!(next.id, first.id);
+            assert!(rx.recv().await.unwrap().ends_with(&tmux_command(&name, true).unwrap()));
+            manager.close(&next.id).await;
+            task.await.unwrap();
+        }).await.unwrap();
+        let _ = std::fs::remove_file(ctx.known_hosts);
+    }
+
     fn collecting_channel() -> (Channel<SshEvent>, Arc<StdMutex<String>>) {
         let output = Arc::new(StdMutex::new(String::new()));
         let sink = output.clone();
@@ -201,7 +309,7 @@ mod tests {
         let ctx = testing::context();
         let manager = SessionManager::default();
         let Opened { id, .. } = manager
-            .open(testing::request(), &ctx, 80, 24, Channel::new(|_| Ok(())))
+            .open(testing::request(), &ctx, (80, 24), Channel::new(|_| Ok(())), false, None)
             .await
             .unwrap();
         let home = manager.list_dir(&id, "~").await.unwrap();
@@ -224,8 +332,8 @@ mod tests {
         let ctx = testing::context();
         let (channel, output) = collecting_channel();
         let manager = SessionManager::default();
-        let Opened { id, os } = manager
-            .open(testing::request(), &ctx, 80, 24, channel)
+        let Opened { id, os, .. } = manager
+            .open(testing::request(), &ctx, (80, 24), channel, false, None)
             .await
             .unwrap();
         assert!(os.is_some(), "OS not detected");
@@ -245,7 +353,7 @@ mod tests {
 
         // The host key was learned on first use, so a reconnect is trusted.
         manager
-            .open(testing::request(), &ctx, 80, 24, Channel::new(|_| Ok(())))
+            .open(testing::request(), &ctx, (80, 24), Channel::new(|_| Ok(())), false, None)
             .await
             .unwrap();
     }
@@ -259,7 +367,7 @@ mod tests {
         req.jump = Some(testing::target_from_env());
         req.target.host = "localhost".into();
         let manager = SessionManager::default();
-        let id = manager.open(req, &ctx, 80, 24, channel).await.unwrap().id;
+        let id = manager.open(req, &ctx, (80, 24), channel, false, None).await.unwrap().id;
         manager
             .write(&id, b"echo via-$((1+1))-jump; exit\n".to_vec())
             .await

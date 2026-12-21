@@ -19,6 +19,18 @@ pub fn init(data_dir: PathBuf) {
 mod store {
     const SERVICE: &str = "termius-alternative";
 
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))]
+    use keyring_core as keyring;
+
+    // Keep the same Secret Service attributes and encrypted DBus transport.
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))]
+    fn entry(account: &str) -> keyring::Result<keyring::Entry> {
+        let store: std::sync::Arc<keyring::CredentialStore> =
+            dbus_secret_service_keyring_store::Store::new()?;
+        keyring::Entry::new_in_store(&store, SERVICE, account)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd")))]
     fn entry(account: &str) -> keyring::Result<keyring::Entry> {
         keyring::Entry::new(SERVICE, account)
     }

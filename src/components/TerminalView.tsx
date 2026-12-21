@@ -291,6 +291,9 @@ export function TerminalView({
   // Connect the terminal to the current session (again after a reconnect).
   useEffect(() => {
     const term = termRef.current!;
+    if (session.resumeId) {
+      term.write(`\r\n\x1b[36m[tmux: myterm-${session.resumeId} | exit ends the remote shell]\x1b[0m\r\n`);
+    }
     setClosed(undefined);
     closedRef.current = undefined;
     lineRef.current = emptyLine;
