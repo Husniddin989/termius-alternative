@@ -51,6 +51,7 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
       { kind: "warning", okLabel: "Turn off" },
     );
     if (!ok) return;
+    setError(null);
     await sync.disable();
   };
 
@@ -62,7 +63,10 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
           Hosts, saved passwords, private keys, snippets and port forwarding rules are synced end-to-end encrypted
           through a secret gist in <b>@{status.login}</b>. Only devices with your sync password can read them.
         </p>
-        <div className="sync-state">
+        {status.gistSuffix && (
+          <p className="muted small">Gist ID ending in <code>…{status.gistSuffix}</code> · Check that this matches on both devices.</p>
+        )}
+        <div className="sync-state" role="status">
           <span className={`dot ${status.lastError ? "bad" : syncing ? "busy" : "ok"}`} />
           {syncing
             ? "Syncing…"
@@ -72,8 +76,12 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
                 ? `Synced ${ago(status.lastSync)}`
                 : "Not synced yet"}
         </div>
+        {error && !status.lastError && <p className="error small">{error}</p>}
         <div className="setting-row">
-          <button className="primary" disabled={syncing} onClick={() => sync.syncNow()}>
+          <button className="primary" disabled={syncing} onClick={async () => {
+            setError(null);
+            setError(await sync.syncNow());
+          }}>
             <RefreshIcon size={15} /> Sync now
           </button>
           <button className="secondary" onClick={disable}>
@@ -133,7 +141,7 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
         </button>
       </div>
       <p className="muted small">
-        The sync password can't be recovered — if you forget it, delete the gist on GitHub and set up sync again.
+        The sync password can't be recovered — keep a safe copy of it.
       </p>
     </section>
   );

@@ -26,6 +26,7 @@ pub const TOKEN_ACCOUNT: &str = "sync-github-token";
 pub const PASSPHRASE_ACCOUNT: &str = "sync-passphrase";
 
 pub const GITHUB_API: &str = "https://api.github.com";
+const PRIMARY: &str = "Myterm — primary encrypted sync vault (do not edit)";
 const VAULT_FILE: &str = "termius-alternative-vault.json";
 const FORMAT: &str = "termius-alternative-vault";
 const AAD: &[u8] = b"termius-alternative-vault-v1";
@@ -443,7 +444,11 @@ impl GitHub<'_> {
         }
         let resp = req.send().await.map_err(|e| anyhow::anyhow!("Could not reach GitHub: {e}"))?;
         let status = resp.status().as_u16();
-        let value = resp.json().await.unwrap_or(Value::Null);
+        let value = match resp.json().await {
+            Ok(value) => value,
+            Err(_) if (200..300).contains(&status) => anyhow::bail!("Incomplete GitHub response. Retry sync."),
+            Err(_) => Value::Null,
+        };
         match status {
             401 => anyhow::bail!("The GitHub token is invalid or expired. Create a new one in Settings → Sync."),
             403 if value["message"].as_str().is_some_and(|m| m.contains("rate limit")) => {
@@ -463,8 +468,11 @@ impl GitHub<'_> {
         Ok(user["login"].as_str().unwrap_or("unknown").to_string())
     }
 
-    /// Finds this app's vault among the user's gists.
-    pub async fn find_vault(&self) -> anyhow::Result<Option<String>> {
+    /// A single marked secret gist takes precedence over legacy copies, regardless
+    /// of list order. Never interpret incomplete discovery as a new account.
+    pub async fn find_vault(&self, cached: Option<&str>) -> anyhow::Result<Option<String>> {
+        let mut candidates = BTreeSet::new();
+        let mut primary = BTreeSet::new();
         for page in 1..=10 {
             let (status, gists) = self
                 .call(reqwest::Method::GET, &format!("/gists?per_page=100&page={page}"), None)
@@ -472,20 +480,40 @@ impl GitHub<'_> {
             if status != 200 {
                 anyhow::bail!("GitHub returned {status} when listing gists.");
             }
-            let Some(list) = gists.as_array() else { break };
-            if let Some(g) = list.iter().find(|g| g["files"].get(VAULT_FILE).is_some()) {
-                return Ok(g["id"].as_str().map(String::from));
+            let list = gists.as_array().ok_or_else(|| anyhow::anyhow!("Invalid GitHub gist list."))?;
+            for g in list {
+                let files = g["files"].as_object().ok_or_else(|| anyhow::anyhow!("Incomplete GitHub gist list."))?;
+                let marked = g["description"].as_str() == Some(PRIMARY);
+                if !marked && !files.contains_key(VAULT_FILE) {
+                    continue;
+                }
+                if g["public"] != false || !files.contains_key(VAULT_FILE) {
+                    anyhow::bail!("Sync requires a secret gist with an intact vault file.");
+                }
+                let id = g["id"].as_str().filter(|id| !id.is_empty())
+                    .ok_or_else(|| anyhow::anyhow!("Missing sync gist ID."))?.to_owned();
+                if marked {
+                    primary.insert(id.clone());
+                }
+                candidates.insert(id);
             }
             if list.len() < 100 {
-                break;
+                return match (primary.len(), candidates.len(), cached) {
+                    (1, _, _) => Ok(primary.pop_first()),
+                    (0, 0, None) => Ok(None),
+                    (0, 1, None) => Ok(candidates.pop_first()),
+                    (0, 1, Some(id)) if candidates.contains(id) => Ok(Some(id.to_owned())),
+                    (0, 0..=1, _) => anyhow::bail!("Saved sync gist missing. Check your account and token."),
+                    _ => anyhow::bail!("Multiple sync gists. Set exactly one secret gist description to: {PRIMARY}"),
+                };
             }
         }
-        Ok(None)
+        anyhow::bail!("Gist listing incomplete. Sync stopped to avoid creating a duplicate.")
     }
 
     pub async fn create(&self, content: &str) -> anyhow::Result<String> {
         let body = json!({
-            "description": "Myterm — encrypted sync vault (do not edit)",
+            "description": PRIMARY,
             "public": false,
             "files": { VAULT_FILE: { "content": content } }
         });
@@ -496,18 +524,15 @@ impl GitHub<'_> {
         gist["id"].as_str().map(String::from).ok_or_else(|| anyhow::anyhow!("GitHub returned no gist id."))
     }
 
-    /// The vault text, or None if the gist no longer exists.
-    pub async fn read(&self, id: &str) -> anyhow::Result<Option<String>> {
+    /// A failed read must never trigger creation of a second vault.
+    pub async fn read(&self, id: &str) -> anyhow::Result<String> {
         let (status, gist) = self.call(reqwest::Method::GET, &format!("/gists/{id}"), None).await?;
-        if status == 404 {
-            return Ok(None);
-        }
         if status != 200 {
             anyhow::bail!("GitHub returned {status} when reading the sync gist.");
         }
         let file = &gist["files"][VAULT_FILE];
-        if file.is_null() {
-            return Ok(None);
+        if gist["public"] != false || gist["id"].as_str() != Some(id) {
+            anyhow::bail!("Unexpected or public sync gist.");
         }
         if file["truncated"].as_bool() == Some(true) {
             let url = file["raw_url"].as_str().unwrap_or_default();
@@ -520,9 +545,9 @@ impl GitHub<'_> {
                 .await?
                 .text()
                 .await?;
-            return Ok(Some(text));
+            return Ok(text);
         }
-        Ok(file["content"].as_str().map(String::from))
+        file["content"].as_str().map(String::from).ok_or_else(|| anyhow::anyhow!("Missing sync file."))
     }
 
     pub async fn update(&self, id: &str, content: &str) -> anyhow::Result<()> {
@@ -555,22 +580,20 @@ pub async fn sync(
     store: &dyn SecretStore,
     gh: &GitHub<'_>,
     passphrase: &str,
+    allow_create: bool,
 ) -> anyhow::Result<SyncReport> {
     let mut meta = load_meta(dir)?;
-    let local = local_vault(dir, store)?;
-
-    let mut gist_id = meta.gist_id.clone();
-    if gist_id.is_none() {
-        gist_id = gh.find_vault().await?;
-    }
+    let mut gist_id = gh.find_vault(meta.gist_id.as_deref()).await?;
     let remote_text = match &gist_id {
-        Some(id) => gh.read(id).await?,
-        None => None,
+        Some(id) => Some(gh.read(id).await?),
+        None if allow_create => None,
+        None => anyhow::bail!("No sync gist found. Set up sync again."),
     };
+    let local = local_vault(dir, store)?;
 
     let (merged, changed, pushed) = match remote_text {
         None => {
-            // First device, or the gist was deleted: publish what we have.
+            // Only explicit first-time setup may publish a new vault.
             let id = gh.create(&encrypt(&local, passphrase)?).await?;
             gist_id = Some(id);
             (local, false, true)
@@ -603,20 +626,19 @@ pub async fn sync(
 /// Checks the token and, if this account already has a vault, the password.
 pub async fn check_setup(gh: &GitHub<'_>, passphrase: &str) -> anyhow::Result<(String, Option<String>)> {
     let login = gh.login().await?;
-    let gist_id = gh.find_vault().await?;
+    let gist_id = gh.find_vault(None).await?;
     if let Some(id) = &gist_id {
-        if let Some(text) = gh.read(id).await? {
-            decrypt(&text, passphrase).map_err(|e| {
-                if e.to_string().contains("Wrong sync password") {
-                    anyhow::anyhow!(
-                        "This GitHub account already has a sync vault, and this sync password does not open it. \
-                         Use the same sync password as on your other device."
-                    )
-                } else {
-                    e
-                }
-            })?;
-        }
+        let text = gh.read(id).await?;
+        decrypt(&text, passphrase).map_err(|e| {
+            if e.to_string().contains("Wrong sync password") {
+                anyhow::anyhow!(
+                    "This GitHub account already has a sync vault, and this sync password does not open it. \
+                     Use the same sync password as on your other device."
+                )
+            } else {
+                e
+            }
+        })?;
     }
     Ok((login, gist_id))
 }
@@ -812,7 +834,7 @@ mod tests {
                             .lock()
                             .unwrap()
                             .keys()
-                            .map(|id| json!({"id": id, "files": {VAULT_FILE: {}}}))
+                            .map(|id| json!({"id": id, "public": false, "description": if id.starts_with("g") { PRIMARY } else { "legacy" }, "files": {VAULT_FILE: {}}}))
                             .collect();
                         (200, Value::Array(list))
                     } else if line.starts_with("POST /gists ") {
@@ -823,7 +845,7 @@ mod tests {
                     } else if let Some(rest) = line.strip_prefix("GET /gists/") {
                         let id = rest.split(' ').next().unwrap();
                         match store.lock().unwrap().get(id) {
-                            Some(c) => (200, json!({"id": id, "files": {VAULT_FILE: {"content": c, "truncated": false}}})),
+                            Some(c) => (200, json!({"id": id, "public": false, "files": {VAULT_FILE: {"content": c, "truncated": false}}})),
                             None => (404, json!({"message": "Not Found"})),
                         }
                     } else if let Some(rest) = line.strip_prefix("PATCH /gists/") {
@@ -868,6 +890,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stale_phone_joins_primary_without_modifying_old_gists() {
+        let (api, gists) = fake_github("tok").await;
+        let http = reqwest::Client::new();
+        let gh = GitHub { http: &http, api: &api, token: "tok" };
+        let (mac, phone) = (temp_dir(), temp_dir());
+        let keys = MemSecrets::default();
+        JsonStore::<Host>::new(&mac, "hosts.json").write(&[host("m", "mac", 1)]).unwrap();
+        JsonStore::<Host>::new(&phone, "hosts.json").write(&[host("p", "phone", 2)]).unwrap();
+        sync(&mac, &keys, &gh, "pw", true).await.unwrap();
+        for n in 0..10 {
+            gists.lock().unwrap().insert(format!("a{n}"), "untouched".into());
+        }
+        let old = SyncMeta { gist_id: Some("a1".into()), ..Default::default() };
+        save_meta(&phone, &old).unwrap();
+        assert!(sync(&phone, &keys, &gh, "wrong", false).await.is_err());
+        assert_eq!(load_meta(&phone).unwrap(), old);
+        assert_eq!(check_setup(&gh, "pw").await.unwrap().1, Some("g1".into()));
+        let r = sync(&phone, &keys, &gh, "pw", false).await.unwrap();
+        assert!(r.changed && r.pushed);
+        assert_eq!(r.hosts, 2);
+        assert_eq!(sync(&mac, &keys, &gh, "pw", false).await.unwrap().hosts, 2);
+        assert_eq!(load_meta(&phone).unwrap().gist_id, load_meta(&mac).unwrap().gist_id);
+        assert_eq!(gists.lock().unwrap().len(), 11);
+        assert_eq!(gists.lock().unwrap().values().filter(|v| *v == "untouched").count(), 10);
+        for dir in [mac, phone] {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_or_ambiguous_gist_never_forks() {
+        let (api, gists) = fake_github("tok").await;
+        let http = reqwest::Client::new();
+        let gh = GitHub { http: &http, api: &api, token: "tok" };
+        let dir = temp_dir();
+        let keys = MemSecrets::default();
+        let meta = SyncMeta { gist_id: Some("gone".into()), ..Default::default() };
+        save_meta(&dir, &meta).unwrap();
+        assert!(gh.read("gone").await.is_err());
+        assert!(sync(&dir, &keys, &gh, "pw", false).await.is_err());
+        assert!(gists.lock().unwrap().is_empty());
+        for id in ["a1", "a2"] {
+            gists.lock().unwrap().insert(id.into(), "old".into());
+        }
+        assert!(gh.find_vault(None).await.is_err());
+        for id in ["g1", "g2"] {
+            gists.lock().unwrap().insert(id.into(), "marked".into());
+        }
+        assert!(sync(&dir, &keys, &gh, "pw", false).await.is_err());
+        assert_eq!(load_meta(&dir).unwrap(), meta);
+        assert_eq!(gists.lock().unwrap().len(), 4);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn two_devices_converge_through_the_gist() {
         let (api, gists) = fake_github("tok").await;
         let http = reqwest::Client::new();
@@ -880,12 +957,12 @@ mod tests {
         laptop_hosts.write(&[host("h1", "web", 0), host("h2", "db", 0)]).unwrap();
         laptop_keys.set("h1", "s3cret").unwrap();
         record_secret_change(&laptop, "h1").unwrap();
-        let r = sync(&laptop, &laptop_keys, &gh, "pw").await.unwrap();
+        let r = sync(&laptop, &laptop_keys, &gh, "pw", true).await.unwrap();
         assert!(r.pushed && !r.changed);
         assert_eq!(gists.lock().unwrap().len(), 1);
 
         // A fresh phone finds the vault on its own and receives the hosts.
-        let r = sync(&phone, &phone_keys, &gh, "pw").await.unwrap();
+        let r = sync(&phone, &phone_keys, &gh, "pw", false).await.unwrap();
         assert!(r.changed);
         let phone_hosts = JsonStore::<Host>::new(&phone, "hosts.json");
         assert_eq!(phone_hosts.list().unwrap().len(), 2);
@@ -902,15 +979,15 @@ mod tests {
         record_deletion(&phone, "h2").unwrap();
         phone_keys.set("h1", "changed").unwrap();
         record_secret_change(&phone, "h1").unwrap();
-        sync(&phone, &phone_keys, &gh, "pw").await.unwrap();
-        let r = sync(&laptop, &laptop_keys, &gh, "pw").await.unwrap();
+        sync(&phone, &phone_keys, &gh, "pw", false).await.unwrap();
+        let r = sync(&laptop, &laptop_keys, &gh, "pw", false).await.unwrap();
         assert!(r.changed);
         let labels: Vec<_> = laptop_hosts.list().unwrap().into_iter().map(|h| h.label).collect();
         assert_eq!(labels, ["web (renamed)"]);
         assert_eq!(laptop_keys.get("h1").unwrap().as_deref(), Some("changed"));
 
         // Nothing new: the next round neither changes nor pushes anything.
-        let r = sync(&laptop, &laptop_keys, &gh, "pw").await.unwrap();
+        let r = sync(&laptop, &laptop_keys, &gh, "pw", false).await.unwrap();
         assert!(!r.changed && !r.pushed);
 
         // The wrong password is caught before anything is overwritten.
@@ -940,14 +1017,14 @@ mod tests {
         server.auth_method = AuthMethod::Key;
         server.key_path = Some(key_path.clone());
         JsonStore::<Host>::new(&laptop, "hosts.json").write(&[server]).unwrap();
-        sync(&laptop, &keys, &gh, "pw").await.unwrap();
+        sync(&laptop, &keys, &gh, "pw", true).await.unwrap();
         let stored = gists.lock().unwrap().values().next().unwrap().clone();
         assert!(!stored.contains("OPENSSH"));
 
         // The phone has no file at that path: it gets a private synced copy,
         // and connecting resolves the key path to it.
         std::fs::rename(&real_key, laptop.join("moved")).unwrap();
-        let r = sync(&phone, &keys, &gh, "pw").await.unwrap();
+        let r = sync(&phone, &keys, &gh, "pw", false).await.unwrap();
         assert!(r.changed);
         let synced = synced_keys_dir(&phone);
         let resolved = keyfiles::resolve(&synced, &key_path);
@@ -960,7 +1037,7 @@ mod tests {
         }
 
         // Steady state: nothing to change or push.
-        let r = sync(&phone, &keys, &gh, "pw").await.unwrap();
+        let r = sync(&phone, &keys, &gh, "pw", false).await.unwrap();
         assert!(!r.changed && !r.pushed);
 
         // Switching the host to password login drops the key everywhere.
@@ -968,7 +1045,7 @@ mod tests {
         let mut h = phone_hosts.list().unwrap().remove(0);
         h.auth_method = AuthMethod::Password;
         phone_hosts.save(h).unwrap();
-        sync(&phone, &keys, &gh, "pw").await.unwrap();
+        sync(&phone, &keys, &gh, "pw", false).await.unwrap();
         assert!(!resolved.exists());
 
         for d in [laptop, phone] {

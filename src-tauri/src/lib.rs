@@ -161,6 +161,7 @@ fn secret_delete(state: State<'_, AppState>, host_id: String) -> CmdResult<()> {
 struct SyncStatus {
     enabled: bool,
     login: Option<String>,
+    gist_suffix: Option<String>,
     last_sync: Option<i64>,
     last_error: Option<String>,
 }
@@ -171,6 +172,7 @@ fn sync_status_of(dir: &std::path::Path) -> anyhow::Result<SyncStatus> {
     Ok(SyncStatus {
         enabled,
         login: meta.login,
+        gist_suffix: meta.gist_id.map(|id| id.chars().skip(id.len().saturating_sub(6)).collect()),
         last_sync: meta.last_sync,
         last_error: meta.last_error,
     })
@@ -199,13 +201,14 @@ async fn sync_setup(state: State<'_, AppState>, token: String, passphrase: Strin
     secrets::set(sync::PASSPHRASE_ACCOUNT, &passphrase).map_err(err)?;
     let mut meta = sync::load_meta(&state.data_dir).map_err(err)?;
     meta.login = Some(login);
+    let allow_create = gist_id.is_none();
     meta.gist_id = gist_id;
     sync::save_meta(&state.data_dir, &meta).map_err(err)?;
-    run_sync(&state, &gh, &passphrase).await
+    run_sync(&state, &gh, &passphrase, allow_create).await
 }
 
-async fn run_sync(state: &AppState, gh: &sync::GitHub<'_>, passphrase: &str) -> CmdResult<sync::SyncReport> {
-    match sync::sync(&state.data_dir, &sync::Keychain, gh, passphrase).await {
+async fn run_sync(state: &AppState, gh: &sync::GitHub<'_>, passphrase: &str, allow_create: bool) -> CmdResult<sync::SyncReport> {
+    match sync::sync(&state.data_dir, &sync::Keychain, gh, passphrase, allow_create).await {
         Ok(report) => Ok(report),
         Err(e) => {
             let message = err(e);
@@ -229,10 +232,10 @@ async fn sync_now(state: State<'_, AppState>) -> CmdResult<Option<sync::SyncRepo
         secrets::get(sync::TOKEN_ACCOUNT).map_err(err)?,
         secrets::get(sync::PASSPHRASE_ACCOUNT).map_err(err)?,
     ) else {
-        return Ok(None);
+        return Err("Missing sync credentials. Set up sync again.".into());
     };
     let gh = sync::GitHub { http: &state.http, api: sync::GITHUB_API, token: &token };
-    run_sync(&state, &gh, &passphrase).await.map(Some)
+    run_sync(&state, &gh, &passphrase, false).await.map(Some)
 }
 
 /// Turns sync off on this device. Local data and the gist are kept.

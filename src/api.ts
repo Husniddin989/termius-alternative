@@ -191,6 +191,7 @@ export interface SyncStatus {
   enabled: boolean;
   /** GitHub account holding the vault. */
   login: string | null;
+  gistSuffix: string | null;
   lastSync: number | null;
   lastError: string | null;
 }

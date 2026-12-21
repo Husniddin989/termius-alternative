@@ -41,6 +41,12 @@
 2. Kompyuterda: Settings → Sync → token va sync parolni kiriting → **Turn on sync**.
 3. Telefonda: xuddi shu token (yoki shu akkauntdagi boshqa token) va **xuddi shu sync parol** bilan yoqing.
 
+Settings → Sync bo‘limida ikkala qurilmada ham Gist ID oxirgi 6 belgisi mos kelishini tekshiring.
+Bir nechta sync Gist bo‘lsa, GitHub’da kerakli secret Gist tavsifini aynan `Myterm — primary encrypted sync vault (do not edit)` qilib belgilang.
+Faqat bitta Gist shu tavsifga ega bo‘lsin. Ikkala qurilmada Sync now bosing. Qurilmalardagi yozuvlar shu fayl bilan birlashtiriladi.
+Eski Gist’lar o‘chirilmaydi, ularda qolgan alohida yozuvlar avtomatik import qilinmaydi.
+Birinchi sozlashni bitta qurilmada tugatib, keyin boshqasini ulang.
+
 Ilova ochilganda, har 3 daqiqada, oynaga qaytganda va har o'zgarishdan keyin avtomatik sinxronlanadi.
 Key bilan kiriladigan hostlarning private key fayllari ham (shifrlangan holda) o'tadi: faylni o'zida yo'q qurilmada
 (masalan telefonda) ilova uni o'zining yopiq papkasida saqlaydi; `~/.ssh` dagi fayllar hech qachon ustidan yozilmaydi.
