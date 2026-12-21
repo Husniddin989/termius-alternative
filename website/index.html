@@ -21,6 +21,7 @@
       <a class="brand" href="#top"><img src="assets/icon.svg" alt="" width="28" height="28"> Myterm</a>
       <nav class="links">
         <a href="#features" data-i18n="navFeatures">Features</a>
+        <a href="#sync" data-i18n="navSync">Sync</a>
         <a href="#download" data-i18n="navDownload">Download</a>
         <a href="https://github.com/Husniddin989/termius-alternative" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -43,7 +44,7 @@
           </a>
           <a class="btn ghost" href="#download" data-i18n="allDownloads">All downloads</a>
         </div>
-        <p class="fine" data-i18n="heroFine">No account, no subscription. Your data stays on your devices.</p>
+        <p class="fine" data-i18n="heroFine">No Myterm account or subscription needed. Optional sync uses GitHub.</p>
       </div>
       <div class="hero-shots">
         <img class="shot desktop" src="assets/desktop-terminal.jpg" alt="Terminal with autocomplete suggestions" width="1280" height="780">
@@ -62,7 +63,7 @@
         <article>
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></svg></div>
           <h3 data-i18n="f2t">Encrypted sync</h3>
-          <p data-i18n="f2d">Hosts, saved passwords and private keys follow you from computer to phone through a secret gist in your own GitHub account — encrypted on the device, GitHub never sees them.</p>
+          <p data-i18n="f2d">Myterm encrypts your hosts, passwords and private keys on your device and syncs them through one secret GitHub Gist.</p>
         </article>
         <article>
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></div>
@@ -108,9 +109,21 @@
       </figure>
     </section>
 
+    <section id="sync" class="wrap sync-guide">
+      <h2 data-i18n="syncTitle">Sync your Mac and Android phone</h2>
+      <div class="sync-panel">
+        <ol>
+          <li data-i18n="syncFirst">On your Mac, open Settings → Sync. Enter a GitHub token with only the gist permission and choose a separate sync password.</li>
+          <li data-i18n="syncSecond">Wait for the first sync to finish. On your phone, use the same GitHub account and sync password.</li>
+          <li data-i18n="syncCheck">Tap Sync now on both devices. The last six characters of the Gist ID should match.</li>
+        </ol>
+        <a class="btn ghost" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Myterm%20sync" target="_blank" rel="noopener noreferrer" data-i18n="syncToken">Create a GitHub token ↗</a>
+      </div>
+    </section>
+
     <section id="download" class="wrap download">
       <h2 data-i18n="downloadTitle">Download</h2>
-      <p class="sub" data-i18n="downloadSub">Always the latest version. Free for personal and commercial use.</p>
+      <p class="sub" data-i18n="downloadSub">Choose a build for your device. All downloads are free.</p>
       <div class="cards">
         <article class="card" data-os="mac">
           <h3>macOS</h3>
@@ -119,11 +132,8 @@
           <details>
             <summary data-i18n="howInstall">How to install</summary>
             <ol>
-              <li data-i18n="mac1">Open the .dmg and drag the app to Applications.</li>
-              <li><span data-i18n="mac2">The app isn't notarized by Apple yet, so run this once in Terminal before the first launch:</span>
-                <div class="code"><code>xattr -dr com.apple.quarantine "/Applications/Myterm.app"</code><button class="copy" data-i18n="copy">Copy</button></div>
-              </li>
-              <li data-i18n="mac3">Or: System Settings → Privacy &amp; Security → “Open Anyway”.</li>
+              <li data-i18n="mac1">Open the DMG and drag Myterm to Applications.</li>
+              <li data-i18n="mac2">Apple has not notarized this build. Verify the download source before opening it.</li>
             </ol>
           </details>
         </article>
@@ -158,16 +168,16 @@
             </ol>
           </details>
         </article>
-        <article class="card" data-os="android">
+        <article class="card" id="android" data-os="android">
           <h3>Android</h3>
           <p class="meta" data-i18n="androidMeta">Android 7+ · arm64 phones</p>
-          <a class="btn primary" data-file="Myterm-Android.apk"><span data-i18n="dl">Download</span> .apk</a>
+          <a class="btn primary" id="android-download" href="https://github.com/Husniddin989/termius-alternative#android" data-i18n="androidBuild">Build from source</a>
           <details>
             <summary data-i18n="howInstall">How to install</summary>
             <ol>
               <li data-i18n="and1">Open the downloaded .apk.</li>
               <li data-i18n="and2">Allow “Install unknown apps” for your browser or file manager when Android asks.</li>
-              <li data-i18n="and3">Updates install over the old version — your hosts stay.</li>
+              <li data-i18n="and3">If Android reports a signature conflict, back up your hosts before removing the old app.</li>
             </ol>
           </details>
         </article>
@@ -179,15 +189,16 @@
       <h2 data-i18n="faqTitle">Questions</h2>
       <details>
         <summary data-i18n="q1">Is it really free?</summary>
-        <p data-i18n="a1">Yes. There is no account and no paid plan. The source code is on GitHub.</p>
+        <p data-i18n="a1">Yes. Only optional sync requires a GitHub account. The source code is on GitHub.</p>
       </details>
       <details>
         <summary data-i18n="q2">Where are my passwords stored?</summary>
         <p data-i18n="a2">In the system keychain (macOS Keychain, Windows Credential Manager, Secret Service on Linux), or in the app's private storage on Android. Sync uploads them only encrypted with your sync password.</p>
       </details>
       <details>
-        <summary data-i18n="q3">How does sync work?</summary>
-        <p data-i18n="a3">Settings → Sync: paste a GitHub token with only the “gist” permission and choose a sync password. Do the same on your other devices with the same password. The app syncs on start, every few minutes and after every change.</p>
+        <summary data-i18n="q3">What if my devices show different Gist IDs?</summary>
+        <p data-i18n="a3">Check that both devices use the same GitHub account. If you have several Myterm Gists, set the description of just the one you want to use to the exact text below. Tap Sync now on both devices. Keep the other Gists until you have checked your hosts.</p>
+        <div class="code"><code>Myterm — primary encrypted sync vault (do not edit)</code><button class="copy" data-i18n="copy">Copy</button></div>
       </details>
       <details>
         <summary data-i18n="q4">Does the AI send my data anywhere?</summary>

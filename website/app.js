@@ -11,12 +11,12 @@ const UZ = {
     "macOS, Windows, Linux va Android uchun tezkor SSH klient. Hostlar, parollar va kalitlar shifrlangan holda sinxronlanadi, terminal esa yozishingizga yordam beradi.",
   downloadFor: "Yuklab olish:",
   allDownloads: "Barcha versiyalar",
-  heroFine: "Akkaunt ham, obuna ham yo'q. Ma'lumotlaringiz o'z qurilmalaringizda qoladi.",
+  heroFine: "Myterm uchun ro‘yxatdan o‘tish yoki obuna shart emas. Ixtiyoriy sinxronlash GitHub orqali ishlaydi.",
   featuresTitle: "Har kungi server ishlari uchun hammasi bor",
   f1t: "Shell'ni tushunadigan autocomplete",
   f1d: "Buyruqlar, subcommand va flag'larni qisqa izoh bilan, serverdagi papka va fayllarni hamda serverdagi o'z tarixingizni taklif qiladi. → yoki Tab bilan qabul qilinadi.",
   f2t: "Shifrlangan sinxronizatsiya",
-  f2d: "Hostlar, saqlangan parollar va private key'lar kompyuterdan telefonga o'z GitHub akkauntingizdagi yashirin gist orqali o'tadi — qurilmaning o'zida shifrlanadi, GitHub ularni ko'rmaydi.",
+  f2d: "Myterm hostlar, parollar va yopiq kalitlarni qurilmangizda shifrlaydi va bitta maxfiy GitHub Gist orqali sinxronlaydi.",
   f3t: "Buyruqni AI yozib beradi",
   f3d: "Nima kerakligini istalgan tilda yozing — tayyor buyruqni olasiz. Ollama bilan lokal va bepul ishlaydi yoki o'z Claude API kalitingiz bilan. Xavfli buyruqlar alohida belgilanadi.",
   f4t: "Hostlar, guruhlar, jump host",
@@ -32,13 +32,12 @@ const UZ = {
   cap1: "Hostlar va guruhlar; har bir serverning OS'i birinchi ulanishda aniqlanadi.",
   cap2: "O'sha hostlar telefoningizda.",
   downloadTitle: "Yuklab olish",
-  downloadSub: "Har doim eng so'nggi versiya. Shaxsiy va tijoriy foydalanish uchun bepul.",
+  downloadSub: "Qurilmangizga mos versiyani tanlang. Barcha versiyalar bepul.",
   dl: "Yuklab olish",
   howInstall: "Qanday o'rnatiladi",
   macMeta: "Apple Silicon va Intel · macOS 11+",
-  mac1: ".dmg ni oching va ilovani Applications papkasiga torting.",
-  mac2: "Ilova hali Apple tomonidan notarize qilinmagan, shuning uchun birinchi ochishdan oldin Terminal'da bir marta bajaring:",
-  mac3: "Yoki: System Settings → Privacy & Security → “Open Anyway”.",
+  mac1: "DMG faylini oching va Myterm’ni Applications papkasiga torting.",
+  mac2: "Bu versiya Apple notarizatsiyasidan o‘tmagan. Ochishdan oldin fayl manbasini tekshiring.",
   winMeta: "Windows 10 va 11 · 64-bit",
   win1: "O'rnatuvchini ishga tushiring.",
   win2: "SmartScreen ogohlantirsa, “More info” → “Run anyway” ni bosing (o'rnatuvchi hali imzolanmagan).",
@@ -48,17 +47,25 @@ const UZ = {
   androidMeta: "Android 7+ · arm64 telefonlar",
   and1: "Yuklangan .apk faylni oching.",
   and2: "Android so'raganda brauzer yoki fayl menejeriga “Noma'lum ilovalarni o'rnatish”ga ruxsat bering.",
-  and3: "Yangilanishlar eski versiya ustidan o'rnatiladi — hostlaringiz saqlanib qoladi.",
+  and3: "Android imzolar mos kelmasligini bildirsa, eski ilovani o‘chirishdan oldin hostlaringizni zaxiralang.",
   allReleases: "Barcha versiyalar va o'zgarishlar ro'yxati →",
   copy: "Nusxa",
   copied: "Nusxalandi",
+  navSync: "Sync",
+  syncTitle: "Mac va Android telefonni sinxronlash",
+  syncFirst: "Mac’da Settings → Sync bo‘limini oching. Faqat gist ruxsati bor GitHub tokenini kiriting va sync uchun alohida parol tanlang.",
+  syncSecond: "Birinchi sinxronlash tugashini kuting. Telefonda ham o‘sha GitHub akkaunti va sync parolidan foydalaning.",
+  syncCheck: "Ikkala qurilmada ham Sync now tugmasini bosing. Gist ID oxiridagi oltita belgi bir xil bo‘lishi kerak.",
+  syncToken: "GitHub tokenini yaratish ↗",
+  androidOptions: "Android versiyasi",
+  androidBuild: "Koddan yig‘ish",
   faqTitle: "Savollar",
   q1: "Haqiqatan bepulmi?",
-  a1: "Ha. Akkaunt ham, pullik tarif ham yo'q. Manba kodi GitHub'da.",
+  a1: "Ha. GitHub akkaunti faqat sinxronlash uchun kerak. Dastur kodi GitHub’da ochiq.",
   q2: "Parollarim qayerda saqlanadi?",
   a2: "Tizim keychain'ida (macOS Keychain, Windows Credential Manager, Linux'da Secret Service), Android'da esa ilovaning yopiq xotirasida. Sinxronizatsiya ularni faqat sync parolingiz bilan shifrlab yuklaydi.",
-  q3: "Sinxronizatsiya qanday ishlaydi?",
-  a3: "Settings → Sync: faqat “gist” ruxsati bor GitHub token va sync parolni kiriting. Boshqa qurilmalarda ham xuddi shu parol bilan yoqing. Ilova ochilganda, har bir necha daqiqada va har o'zgarishdan keyin sinxronlanadi.",
+  q3: "Qurilmalarda Gist ID har xil bo‘lsa, nima qilaman?",
+  a3: "Ikkala qurilma bir xil GitHub akkauntiga ulanganini tekshiring. Myterm uchun bir nechta Gist bo‘lsa, faqat asosiy Gist tavsifiga quyidagi matnni aynan kiriting. Ikkala qurilmada Sync now tugmasini bosing. Hostlarni tekshirib chiqmaguncha boshqa Gist’larni o‘chirmang.",
   q4: "AI ma'lumotlarimni biror joyga yuboradimi?",
   a4: "Odatiy lokal AI (Ollama) bilan — yo'q, hammasi kompyuteringizda qoladi. Claude API'ni tanlasangiz, so'rov o'z kalitingiz bilan Anthropic'ga boradi.",
   notAffiliated: "Mustaqil ochiq kodli loyiha, Termius bilan bog'liq emas.",
@@ -82,6 +89,7 @@ document.querySelectorAll("[data-i18n]").forEach((el) => english.set(el, el.inne
 
 let lang = "en";
 const os = detectOs();
+let androidReady = false;
 
 function t(key, fallback) {
   return lang === "uz" && UZ[key] ? UZ[key] : fallback;
@@ -95,9 +103,17 @@ function render() {
   });
   document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
 
+  if (androidReady) {
+    document.getElementById("android-download").textContent = t("dl", "Download") + " .apk";
+  }
+
   const heroOs = document.getElementById("hero-os");
   const heroBtn = document.getElementById("hero-download");
-  if (os) {
+  if (os === "android" && !androidReady) {
+    heroBtn.querySelector("[data-i18n]").textContent = t("androidOptions", "Android options");
+    heroOs.textContent = "";
+    heroBtn.href = "#android";
+  } else if (os) {
     const card = document.querySelector(`.card[data-os="${os}"] .btn.primary`);
     heroOs.textContent = lang === "uz" ? OS_NAMES_UZ[os] : OS_NAMES[os];
     heroBtn.querySelector("[data-i18n]").textContent = lang === "uz" ? "Yuklab olish —" : "Download for";
@@ -139,3 +155,18 @@ try {
 } catch {}
 document.getElementById("year").textContent = new Date().getFullYear();
 render();
+
+// The release workflow skips Android when the signing key is unavailable.
+// Keep a working source link if the release or the API is unavailable.
+fetch("https://api.github.com/repos/Husniddin989/termius-alternative/releases/latest", {
+  credentials: "omit",
+  referrerPolicy: "no-referrer",
+})
+  .then((response) => response.ok ? response.json() : null)
+  .then((release) => {
+    if (!release?.assets?.some((asset) => asset.name === "Myterm-Android.apk" && asset.state === "uploaded")) return;
+    document.getElementById("android-download").href = RELEASES + "Myterm-Android.apk";
+    androidReady = true;
+    render();
+  })
+  .catch(() => {});

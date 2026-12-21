@@ -211,6 +211,7 @@ h3 {
   padding: 56px 0;
 }
 .features h2,
+.sync-guide h2,
 .download h2,
 .faq h2 {
   font-size: clamp(28px, 3.4vw, 38px);
@@ -275,6 +276,46 @@ figcaption {
   margin-top: 10px;
   font-size: 14px;
   color: var(--muted);
+}
+
+/* ---- Sync setup ---- */
+#android { scroll-margin-top: 76px; }
+.sync-guide {
+  padding: 36px 0;
+  scroll-margin-top: 64px;
+}
+.sync-panel {
+  max-width: 780px;
+  margin: 24px auto 0;
+  padding: clamp(18px, 4vw, 32px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.sync-panel ol {
+  margin: 0 0 22px;
+  padding-left: 24px;
+}
+.sync-panel li {
+  padding-left: 8px;
+}
+.sync-panel li + li {
+  margin-top: 14px;
+}
+.sync-panel li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+.card, .pair > .btn {
+  min-width: 0;
+}
+.card .btn {
+  padding: 8px 10px;
+  text-align: center;
+}
+.faq .code code {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* ---- Download ---- */
