@@ -1514,15 +1514,48 @@ html.mobile body {
   -webkit-tap-highlight-color: transparent;
 }
 html.mobile .topbar {
-  height: 50px;
-  padding: 0 6px;
-  overflow-x: auto;
+  flex: none;
+  height: 54px;
+  padding: 0 8px;
+  background: #101820;
+  color: #f1f5f9;
+  border-color: #23303b;
+  --muted: #b3c2d0;
+  --text: #f1f5f9;
+  --surface-2: #192631;
+  --surface-3: #243441;
+  --surface-4: #334655;
+  --border: #334655;
+}
+.mobile-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 8px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.5px;
+}
+.mobile-brand svg, html.mobile .tab.active > svg {
+  color: #5eead4;
 }
 html.mobile .tab-strip {
   margin-left: 4px;
   padding-left: 6px;
+  scrollbar-width: none;
 }
-html.mobile .tab-close {
+html.mobile .tab {
+  height: 44px;
+  gap: 6px;
+}
+html.mobile .tab-strip .tab {
+  max-width: min(220px, 60vw);
+  padding-right: 0;
+}
+html.mobile .tab-close, html.mobile .icon-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
   opacity: 1;
 }
 
@@ -1541,9 +1574,15 @@ html.mobile .sidebar {
 html.mobile .nav-item {
   flex: 1;
   flex-direction: column;
-  gap: 3px;
-  padding: 6px 4px;
-  font-size: 11px;
+  justify-content: center;
+  min-height: 56px;
+  gap: 4px;
+  padding: 6px 2px;
+  font-size: 12px;
+}
+html.mobile .nav-item.active {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 html.mobile .content {
   min-height: 0;
@@ -1557,16 +1596,64 @@ html.mobile .page-scroll {
   padding: 4px 12px 16px;
 }
 html.mobile .omnibar {
-  height: 46px;
+  flex: none;
+  height: 52px;
+  gap: 4px;
+  border-radius: 14px;
+}
+html.mobile .omnibar input {
+  min-width: 0;
+  margin-left: 6px;
+  font-size: 16px;
+}
+html.mobile .omnibar > svg {
+  flex: none;
+}
+html.mobile .omnibar-connect {
+  height: 44px;
+}
+html.mobile .host-tools {
+  margin: 12px 0 0;
+}
+html.mobile .host-tools .toolbar-btn {
+  min-height: 44px;
+  padding-inline: 16px;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: none;
+  border-radius: 12px;
+  font-weight: 600;
+}
+html.mobile .section-title {
+  margin: 12px 0 10px;
+  font-size: 17px;
+}
+html.mobile .cards.list {
+  gap: 9px;
 }
 html.mobile .cards.list .card {
-  padding: 12px;
+  padding: 12px 8px 12px 14px;
+  min-height: 70px;
+  border-radius: 14px;
+}
+html.mobile .card-text strong {
+  font-size: 15px;
+}
+html.mobile .card-text span {
+  font-size: 13px;
 }
 html.mobile .card-edit {
-  flex: none;
-  width: 38px;
-  height: 38px;
   margin-left: auto;
+  background: var(--surface-3);
+  border-radius: 12px;
+}
+html.mobile .empty-state {
+  align-items: center;
+  line-height: 1.55;
+  text-align: center;
+}
+html.mobile .empty-state svg {
+  color: var(--accent);
 }
 
 /* Editors open as full-screen sheets. */
@@ -1586,7 +1673,16 @@ html.mobile .context-menu button {
 }
 
 /* Terminal: extra keys under the screen, above the on-screen keyboard. */
+html.mobile .snippet-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  width: auto;
+  border: 0;
+}
+html.mobile .snippet-panel > :not(.snippet-list) { flex: none; }
 html.mobile .terminal-wrap {
+  position: relative;
   flex-direction: column;
 }
 html.mobile .terminal-area {
@@ -1594,6 +1690,17 @@ html.mobile .terminal-area {
 }
 html.mobile .term-host {
   inset: 6px 4px 4px 8px;
+}
+html.mobile .reconnect-bar {
+  width: min(420px, calc(100% - 16px));
+  max-width: none;
+  bottom: 8px;
+  padding: 6px 8px 6px 12px;
+  justify-content: space-between;
+}
+html.mobile .reconnect-bar button {
+  flex: none;
+  min-height: 44px;
 }
 .keybar {
   display: flex;
@@ -1606,8 +1713,8 @@ html.mobile .term-host {
 }
 .keybar button {
   flex: 1 0 auto;
-  min-width: 42px;
-  height: 38px;
+  min-width: 44px;
+  height: 44px;
   padding: 0 8px;
   font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
   font-size: 14px;
@@ -1740,3 +1847,39 @@ html.mobile .term-host {
     grid-template-columns: 1fr;
   }
 }
+
+.history { gap: 10px; }
+.history .page-head { margin: 0; align-items: center; }
+.history select { max-width: 420px; }
+.history .omnibar { padding-right: 14px; }
+.history [role="status"] { color: var(--accent); }
+.history-row {
+  display: flex;
+  align-items: center;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.history-row code {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.key-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.key-picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key-picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.key-picker:focus-within { outline: 2px solid var(--accent); }

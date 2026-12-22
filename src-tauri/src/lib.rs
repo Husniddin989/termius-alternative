@@ -73,15 +73,51 @@ fn hosts_list(state: State<'_, AppState>) -> CmdResult<Vec<Host>> {
 }
 
 #[tauri::command]
-fn hosts_save(state: State<'_, AppState>, host: Host) -> CmdResult<Host> {
-    state.hosts().save(host).map_err(err)
+async fn hosts_save(
+    state: State<'_, AppState>,
+    mut host: Host,
+    private_key: Option<String>,
+    key_passphrase: Option<String>,
+) -> CmdResult<Host> {
+    let _guard = state.sync_lock.lock().await;
+    let store = state.hosts();
+    let hosts = store.list().map_err(err)?;
+    let old = hosts.iter().find(|h| h.id == host.id);
+    let dir = &state.ctx.synced_keys;
+    if private_key.is_none() && host.key_path.as_deref().is_some_and(|p| p.contains("-----BEGIN") || p.contains(['\n', '\r'])) {
+        return Err("Use Import key to save private key contents".into());
+    }
+    if let Some(text) = private_key {
+        if host.auth_method != store::AuthMethod::Key {
+            return Err("Choose key authentication first".into());
+        }
+        host.key_path = Some(keyfiles::import(dir, &text, key_passphrase.as_deref()).map_err(err)?);
+    }
+    let saved = match store.save(host.clone()) {
+        Ok(saved) => saved,
+        Err(e) => {
+            keyfiles::remove_unused(dir, host.key_path.as_deref(), &hosts).map_err(err)?;
+            return Err(err(e));
+        }
+    };
+    if let Some(old) = old {
+        keyfiles::remove_unused(dir, old.key_path.as_deref(), &store.list().map_err(err)?).map_err(err)?;
+    }
+    Ok(saved)
 }
 
 #[tauri::command]
-fn hosts_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+async fn hosts_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let _guard = state.sync_lock.lock().await;
+    let store = state.hosts();
+    let old = store.list().map_err(err)?.into_iter().find(|h| h.id == id);
     let _ = secrets::delete(&id);
-    state.hosts().delete(&id).map_err(err)?;
-    sync::record_deletion(&state.data_dir, &id).map_err(err)
+    store.delete(&id).map_err(err)?;
+    sync::record_deletion(&state.data_dir, &id).map_err(err)?;
+    if let Some(old) = old {
+        keyfiles::remove_unused(&state.ctx.synced_keys, old.key_path.as_deref(), &store.list().map_err(err)?).map_err(err)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -96,13 +132,29 @@ fn snippets_save(state: State<'_, AppState>, snippet: Snippet) -> CmdResult<Snip
 
 /// Adds built-in library snippets that aren't saved yet (matched by command).
 #[tauri::command]
-fn snippets_seed(state: State<'_, AppState>, snippets: Vec<Snippet>) -> CmdResult<usize> {
+async fn snippets_seed(
+    state: State<'_, AppState>,
+    mut snippets: Vec<Snippet>,
+    version: Option<u32>,
+) -> CmdResult<usize> {
+    let _guard = state.sync_lock.lock().await;
+    let mut s = settings::load(&state.data_dir).map_err(err)?;
+    if let Some(version) = version {
+        if s.library_seeded && s.library_version >= version {
+            return Ok(0);
+        }
+        // Only an explicit restore in Settings may revive deleted snippets.
+        let meta = sync::load_meta(&state.data_dir).map_err(err)?;
+        snippets.retain(|snippet| !meta.tombstones.contains_key(&snippet.id));
+        s.library_version = version;
+    }
+    // Automatic defaults must lose to synced edits and deletions, even on a new device.
+    let timestamp = if version.is_some() { 0 } else { store::now_ms() };
     let added = state
         .snippets()
-        .extend(snippets, |a, b| a.command.trim() == b.command.trim())
+        .extend(snippets, timestamp, |a, b| a.command.trim() == b.command.trim())
         .map_err(err)?;
-    let mut s = settings::load(&state.data_dir).map_err(err)?;
-    if !s.library_seeded {
+    if !s.library_seeded || version.is_some() {
         s.library_seeded = true;
         settings::save(&state.data_dir, &s).map_err(err)?;
     }

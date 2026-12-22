@@ -23,7 +23,7 @@ interface Props {
   host: Host;
   hosts: Host[];
   /** Saves the host (and the secret, if one was typed) and returns the stored host. */
-  onSave: (host: Host, secret: string | null) => Promise<Host>;
+  onSave: (host: Host, secret: string | null, privateKey?: string, rememberPassphrase?: boolean) => Promise<Host>;
   onConnect: (host: Host) => void;
   onDuplicate: (host: Host) => void;
   onDelete: (host: Host) => void;
@@ -39,6 +39,12 @@ const AUTH_LABELS: Record<AuthMethod, string> = {
 export function HostDetails({ host: initial, hosts, onSave, onConnect, onDuplicate, onDelete, onClose }: Props) {
   const [host, setHost] = useState<Host>(initial);
   const [secret, setSecret] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [keyText, setKeyText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [rememberPassphrase, setRememberPassphrase] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const managed = host.keyPath?.startsWith("myterm-key:");
   const [showSecret, setShowSecret] = useState(false);
   const [hasSecret, setHasSecret] = useState(false);
   const [more, setMore] = useState(!!initial.jumpHostId);
@@ -47,6 +53,11 @@ export function HostDetails({ host: initial, hosts, onSave, onConnect, onDuplica
 
   useEffect(() => {
     setHost(initial);
+    setImporting(false);
+    setFile(null);
+    setKeyText("");
+    setRememberPassphrase(false);
+    setShowSecret(false);
     setSecret("");
     setError(null);
     setMore(!!initial.jumpHostId);
@@ -62,7 +73,17 @@ export function HostDetails({ host: initial, hosts, onSave, onConnect, onDuplica
 
   const groups = useMemo(() => [...new Set(hosts.map((h) => h.group).filter((g): g is string => !!g))].sort(), [hosts]);
   const jumpCandidates = hosts.filter((h) => h.id !== host.id && h.jumpHostId !== host.id);
-  const dirty = isNew || secret !== "" || JSON.stringify(host) !== JSON.stringify(initial);
+  const changeSource = (importKey: boolean) => {
+    setImporting(importKey);
+    setFile(null);
+    setRememberPassphrase(false);
+    setKeyText("");
+    setSecret("");
+    setShowSecret(false);
+    setError(null);
+  };
+  const savedSecret = hasSecret && !importing && host.authMethod === initial.authMethod && host.keyPath === initial.keyPath;
+  const dirty = importing || isNew || secret !== "" || JSON.stringify(host) !== JSON.stringify(initial);
 
   const normalized = (): Host => ({
     ...host,
@@ -78,14 +99,22 @@ export function HostDetails({ host: initial, hosts, onSave, onConnect, onDuplica
       setError("Enter an IP address or hostname.");
       return null;
     }
+    if (saving) return null;
+    setSaving(true);
     try {
-      const saved = await onSave(normalized(), host.authMethod === "agent" ? null : secret || null);
+      if (file && file.size > 65536) throw new Error("Choose a private key up to 64 KiB.");
+      const key = importing ? (file ? await file.text() : keyText).trim() : undefined;
+      if (importing && !key) throw new Error("Choose a file or paste your private key.");
+      if (host.authMethod === "key" && !importing && !host.keyPath?.trim()) throw new Error("Enter a key path or import a key.");
+      const saved = await onSave(normalized(), host.authMethod === "agent" ? null : secret || (key ? "" : null), key, rememberPassphrase);
       setSecret("");
       setError(null);
       return saved;
     } catch (e) {
       setError(String(e));
       return null;
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -118,11 +147,11 @@ export function HostDetails({ host: initial, hosts, onSave, onConnect, onDuplica
           {error && <p className="error small">{error}</p>}
           <div className="foot-buttons">
             {dirty && (
-              <button className="secondary" onClick={save}>
+              <button className="secondary" disabled={saving} onClick={save}>
                 Save
               </button>
             )}
-            <button className="primary wide" onClick={connect}>
+            <button className="primary wide" disabled={saving} onClick={connect}>
               Connect
             </button>
           </div>
@@ -178,26 +207,58 @@ export function HostDetails({ host: initial, hosts, onSave, onConnect, onDuplica
           {(Object.keys(AUTH_LABELS) as AuthMethod[])
             .filter((m) => !(IS_MOBILE && m === "agent")) // no SSH agent on phones
             .map((m) => (
-              <button key={m} className={host.authMethod === m ? "on" : ""} onClick={() => set("authMethod", m)}>
+              <button key={m} className={host.authMethod === m ? "on" : ""} onClick={() => { if (host.authMethod !== m) { changeSource(false); set("authMethod", m); } }}>
                 {AUTH_LABELS[m]}
               </button>
             ))}
         </div>
 
         {host.authMethod === "key" && (
-          <Field
-            icon={<KeyIcon size={15} />}
-            placeholder="Private key path, e.g. ~/.ssh/id_ed25519"
-            value={host.keyPath ?? ""}
-            onChange={(e) => set("keyPath", e.target.value)}
-          />
+          <>
+            <div className="segmented">
+              <button className={!importing ? "on" : ""} onClick={() => changeSource(false)}>
+                {managed ? "Saved key" : "File path"}
+              </button>
+              <button className={importing ? "on" : ""} onClick={() => changeSource(true)}>
+                {managed ? "Replace key" : "Import key"}
+              </button>
+            </div>
+            {importing ? (
+              <>
+                <label className="key-picker">
+                  <KeyIcon size={16} />
+                  <span>{file?.name ?? "Choose private key file"}</span>
+                  <input type="file" aria-label="Choose private key file" onChange={e => {
+                    setFile(e.target.files?.[0] ?? null);
+                    setKeyText("");
+                  }} />
+                </label>
+                {file ? <button className="link" onClick={() => changeSource(true)}>Use pasted key instead</button> : (
+                  <textarea rows={4} aria-label="Paste private key" placeholder="Or paste an OpenSSH or PEM private key"
+                    value={keyText} autoComplete="off" autoCorrect="off" spellCheck={false} autoCapitalize="none"
+                    onChange={e => setKeyText(e.target.value)} />
+                )}
+                <p className="muted small">Myterm keeps a private copy with its original protection. Enter the key’s passphrase below if encrypted. Sync includes this key and saved passphrase in your encrypted vault when enabled.</p>
+              </>
+            ) : managed ? (
+              <>
+                <p className="muted small">Private key saved in Myterm.</p>
+                <button className="link" onClick={() => { changeSource(false); set("keyPath", ""); }}>
+                  Switch to a file path
+                </button>
+              </>
+            ) : (
+              <Field icon={<KeyIcon size={15} />} placeholder="Private key path, e.g. ~/.ssh/id_ed25519"
+                value={host.keyPath ?? ""} onChange={e => set("keyPath", e.target.value)} />
+            )}
+          </>
         )}
         {host.authMethod !== "agent" ? (
           <Field
             icon={<LockIcon size={15} />}
             type={showSecret ? "text" : "password"}
             placeholder={
-              hasSecret ? "•••••• saved in keychain" : host.authMethod === "key" ? "Passphrase (optional)" : "Password"
+              savedSecret ? "•••••• saved" : host.authMethod === "key" ? "Passphrase (optional)" : "Password"
             }
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
@@ -210,7 +271,13 @@ export function HostDetails({ host: initial, hosts, onSave, onConnect, onDuplica
         ) : (
           <p className="muted small">Uses the keys loaded in your SSH agent (ssh-add).</p>
         )}
-        {hasSecret && host.authMethod !== "agent" && (
+        {importing && secret && (
+          <label className="check">
+            <input type="checkbox" checked={rememberPassphrase} onChange={e => setRememberPassphrase(e.target.checked)} />
+            Save passphrase for future connections
+          </label>
+        )}
+        {savedSecret && host.authMethod !== "agent" && (
           <button className="link small" onClick={forgetSecret}>
             Forget saved {host.authMethod === "key" ? "passphrase" : "password"}
           </button>

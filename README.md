@@ -12,12 +12,14 @@
 - 🖥  **Hostlar** — guruhlar, qidiruv, `user@host` yozib tez ulanish, o'ng panelda tahrirlash, o'ng tugma menyusi
 - 🐧 **OS aniqlash** — birinchi ulanishda server OS'i aniqlanib, ikonka rangi shunga moslanadi
 - 🔐 **Autentifikatsiya** — parol, private key (passphrase bilan) yoki **SSH agent**
-- 🔑 **Keychain** — parol/passphrase'ni OS keychain'da saqlash (macOS Keychain, Windows Credential Manager, Linux Secret Service). Diskdagi JSON'da sir saqlanmaydi
+- 🔑 **Keychain** — parol/passphrase'ni OS keychain'da saqlash (macOS Keychain, Windows Credential Manager, Linux Secret Service). Android’da parollar ilovaning yopiq papkasida saqlanadi
 - 🧭 **Jump host** (ProxyJump) — boshqa saqlangan host orqali ulanish
 - 🛡  **Host key tekshiruvi** — yangi serverda fingerprint ko'rsatilib tasdiq so'raladi; kalit o'zgarsa ulanish rad etiladi
 - 🗂  **Ko'p tabli terminal** — xterm.js, 256 rang, avtomatik o'lcham; ulanish uzilsa **Reconnect** (yoki Enter) — terminal tarixi saqlanadi
 - 💻 **Lokal terminal** — kompyuteringizning o'z shell'i (zsh/bash/fish/PowerShell) alohida tabda
-- ⚡ **Snippets** — 127 ta tayyor buyruq (Linux, Docker, Git, systemd, tarmoq, DB, Kubernetes…) kategoriyalar bo'yicha; `<placeholder>` bor buyruqlar Enter'siz yoziladi
+- **History** qurilmadagi 500 tagacha takrorlanmagan buyruqni ko‘rsatadi. Qidirish, nusxalash va o‘chirish mumkin. Ochiq terminalning Bash yoki Zsh tarixi alohida ko‘rinadi. Maxfiy ma’lumotni buyruqqa yozmang, filtr barcha sirlarni aniqlay olmaydi.
+- **Key → Import key** orqali fayl tanlang yoki yopiq kalit matnini kiriting. Myterm kalitning asl parol himoyasini saqlaydi. Sync yoqilganida bu nusxa ham shifrlangan Gist’ga kiradi.
+- ⚡ **Snippets** — 21 toifada 200 ta tayyor buyruq (Linux, Docker, Git, systemd, tarmoq, DB, Kubernetes…) kategoriyalar bo'yicha; `<placeholder>` bor buyruqlar Enter'siz yoziladi. Terminaldagi ⚡ orqali toifani tanlang. Android’da buyruqni ishga tushirish uchun Enter bosing
 - ⌨️ **Autocomplete** — yozayotganingizda buyruqlar, subcommand va flag'lar (git, docker, systemctl, kubectl, apt… — tavsifi bilan),
   serverdagi papka/fayllar va serverning o'z shell tarixi (`~/.bash_history`, `~/.zsh_history`) taklif qilinadi;
   `→` yoki `Tab` bilan qabul, `↑`/`↓` bilan tanlash, `Esc` bilan yopish

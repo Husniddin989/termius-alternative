@@ -157,7 +157,7 @@ impl<T: Record> JsonStore<T> {
 
     /// Appends the items that `is_dup` doesn't match against an existing one,
     /// keeping their ids (or assigning new ones), and returns how many were added.
-    pub fn extend(&self, items: Vec<T>, is_dup: impl Fn(&T, &T) -> bool) -> anyhow::Result<usize> {
+    pub fn extend(&self, items: Vec<T>, timestamp: i64, is_dup: impl Fn(&T, &T) -> bool) -> anyhow::Result<usize> {
         let mut existing = self.list()?;
         let mut added = 0;
         for mut item in items {
@@ -167,7 +167,7 @@ impl<T: Record> JsonStore<T> {
             if item.id().is_empty() {
                 item.set_id(uuid::Uuid::new_v4().to_string());
             }
-            item.set_updated_at(now_ms());
+            item.set_updated_at(timestamp);
             existing.push(item);
             added += 1;
         }
@@ -247,10 +247,16 @@ mod tests {
             updated_at: 0,
         };
         let same_command = |a: &Snippet, b: &Snippet| a.command == b.command;
-        assert_eq!(store.extend(vec![snip("df -h"), snip("uptime")], same_command).unwrap(), 2);
-        assert_eq!(store.extend(vec![snip("df -h"), snip("free -m")], same_command).unwrap(), 1);
+        assert_eq!(store.extend(vec![snip("df -h"), snip("uptime")], 0, same_command).unwrap(), 2);
+        assert_eq!(store.extend(vec![snip("df -h"), snip("free -m")], 0, same_command).unwrap(), 1);
         let all = store.list().unwrap();
         assert_eq!(all.len(), 3);
+        assert!(all.iter().all(|s| s.updated_at == 0));
+        let mut edited = all[0].clone();
+        edited.command = "df -i".into();
+        let edited = store.save(edited).unwrap();
+        assert_eq!(store.extend(vec![all[0].clone()], 0, same_command).unwrap(), 0);
+        assert_eq!(store.list().unwrap()[0], edited);
         assert!(all.iter().all(|s| !s.id.is_empty()));
         std::fs::remove_dir_all(dir).unwrap();
     }

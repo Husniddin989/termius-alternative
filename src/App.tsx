@@ -13,6 +13,7 @@ import {
   snippetsApi,
   SshSession,
 } from "./api";
+import { HistoryPage } from "./components/HistoryPage";
 import { HostsPage } from "./components/HostsPage";
 import { emptyHost, HostDetails } from "./components/HostDetails";
 import { TerminalView } from "./components/TerminalView";
@@ -22,7 +23,7 @@ import { ForwardsPage } from "./components/ForwardsPage";
 import { KnownHostsPage } from "./components/KnownHostsPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { ImportDialog } from "./components/ImportDialog";
-import { LIBRARY_SNIPPETS } from "./snippetLibrary";
+import { LIBRARY_VERSION, missingBatch } from "./snippetLibrary";
 import { applyTheme, AUTO, storedThemeId, type Theme, terminalTheme } from "./themes";
 import { OsIcon } from "./components/OsIcon";
 import {
@@ -31,6 +32,7 @@ import {
   FolderIcon,
   ForwardIcon,
   HostsIcon,
+  HistoryIcon,
   PlusIcon,
   SettingsIcon,
   SnippetIcon,
@@ -68,13 +70,14 @@ const SECTIONS = [
   { key: "hosts", label: "Hosts", icon: HostsIcon },
   { key: "forwards", label: "Port Forwarding", icon: ForwardIcon },
   { key: "snippets", label: "Snippets", icon: SnippetIcon },
+  { key: "history", label: "History", icon: HistoryIcon },
   { key: "known", label: "Known Hosts", icon: FingerprintIcon },
   { key: "settings", label: "Settings", icon: SettingsIcon },
 ] as const;
 type Section = (typeof SECTIONS)[number]["key"];
 
 /** The phone app covers hosts and terminals; the rest stays desktop-only. */
-const MOBILE_SECTIONS: string[] = ["hosts", "known", "settings"];
+const MOBILE_SECTIONS: string[] = ["hosts", "history", "known", "settings"];
 
 const HOME = "home";
 const SFTP = "sftp";
@@ -86,6 +89,10 @@ export default function App() {
   const [activeForwards, setActiveForwards] = useState<Record<string, string>>({});
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
   const [active, setActive] = useState<string>(HOME);
+  const activeTab = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (IS_MOBILE) activeTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
   const [section, setSection] = useState<Section>("hosts");
   const [details, setDetails] = useState<Host | null>(null);
   const [sftpRequest, setSftpRequest] = useState<{ host: Host; nonce: number } | null>(null);
@@ -99,6 +106,7 @@ export default function App() {
     aiModel: "claude-opus-5-5",
     aiIncludeOutput: false,
     librarySeeded: true,
+    libraryVersion: LIBRARY_VERSION,
     persistentSsh: false,
     theme: storedThemeId(),
   });
@@ -126,14 +134,15 @@ export default function App() {
   useEffect(() => {
     reloadHosts();
     reloadRules();
-    // On first start, fill Snippets with the built-in command library.
+    // Existing installations receive only the new batch.
     settingsApi
       .get()
       .then(async (s) => {
         setSettings(s);
-        if (!s.librarySeeded) {
-          await snippetsApi.seed(LIBRARY_SNIPPETS);
-          setSettings({ ...s, librarySeeded: true });
+        const batch = missingBatch(s.librarySeeded, s.libraryVersion);
+        if (batch.length) {
+          await snippetsApi.seed(batch, LIBRARY_VERSION);
+          setSettings({ ...s, librarySeeded: true, libraryVersion: LIBRARY_VERSION });
         }
       })
       .catch(fail)
@@ -148,11 +157,16 @@ export default function App() {
 
   // ---- Hosts ----------------------------------------------------------------
 
-  const saveHost = async (host: Host, secret: string | null) => {
-    const saved = await hostsApi.save(host);
+  const saveHost = async (host: Host, secret: string | null, privateKey?: string, rememberPassphrase = false) => {
+    const previous = hosts.find(h => h.id === host.id);
+    const saved = privateKey ? await hostsApi.importKey(host, privateKey, secret) : await hostsApi.save(host);
     // Any change to how we log in invalidates what this session remembered.
     forgetSessionAuth(saved.id);
-    if (secret !== null) await secretsApi.set(saved.id, secret);
+    if (privateKey && secret && !rememberPassphrase) {
+      if (previous) await secretsApi.remove(saved.id);
+    } else if (secret !== null) await secretsApi.set(saved.id, secret);
+    else if (previous && (previous.authMethod !== saved.authMethod || previous.keyPath !== saved.keyPath))
+      await secretsApi.remove(saved.id);
     await reloadHosts();
     setDetails(saved);
     return saved;
@@ -315,51 +329,59 @@ export default function App() {
   return (
     <div className="app">
       <nav className="topbar">
-        <button className={`tab fixed ${active === HOME ? "active" : ""}`} onClick={() => setActive(HOME)}>
-          <VaultIcon size={16} /> Home
-        </button>
-        {!IS_MOBILE && (
-          <button className={`tab fixed ${active === SFTP ? "active" : ""}`} onClick={() => setActive(SFTP)}>
-            <FolderIcon size={16} /> SFTP
-          </button>
-        )}
-        <div className="tab-strip">
-          {tabs.map((tab) => (
-            <div
-              key={tab.key}
-              className={`tab ${active === tab.key ? "active" : ""} ${tab.closed ? "closed" : ""}`}
-              onClick={() => setActive(tab.key)}
-              onMouseDown={(e) => e.button === 1 && closeTab(tab.key)}
-            >
-              <OsIcon os={tab.os} size={18} />
-              <span className="tab-title">{tab.title}</span>
+        {IS_MOBILE && tabs.length === 0 ? (
+          <div className="mobile-brand"><TerminalIcon size={23} /> Myterm</div>
+        ) : (
+          <>
+            <button className={`tab fixed ${active === HOME ? "active" : ""}`} onClick={() => setActive(HOME)}>
+              <VaultIcon size={16} /> Home
+            </button>
+            {!IS_MOBILE && (
+              <button className={`tab fixed ${active === SFTP ? "active" : ""}`} onClick={() => setActive(SFTP)}>
+                <FolderIcon size={16} /> SFTP
+              </button>
+            )}
+            <div className="tab-strip">
+              {tabs.map((tab) => (
+                <div
+                  key={tab.key}
+                  ref={active === tab.key ? activeTab : null}
+                  className={`tab ${active === tab.key ? "active" : ""} ${tab.closed ? "closed" : ""}`}
+                  onClick={() => setActive(tab.key)}
+                  onMouseDown={(e) => e.button === 1 && closeTab(tab.key)}
+                >
+                  <OsIcon os={tab.os} size={18} />
+                  <span className="tab-title">{tab.title}</span>
+                  <button
+                    className="tab-close"
+                    aria-label={`Close ${tab.title}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeTab(tab.key);
+                    }}
+                  >
+                    <CloseIcon size={13} />
+                  </button>
+                </div>
+              ))}
+              {!IS_MOBILE && (
+                <button className="icon-btn new-tab" title="Local terminal" onClick={openLocalTerminal}>
+                  <TerminalIcon size={16} />
+                </button>
+              )}
               <button
-                className="tab-close"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeTab(tab.key);
+                className="icon-btn new-tab"
+                title="New connection"
+                onClick={() => {
+                  setSection("hosts");
+                  setActive(HOME);
                 }}
               >
-                <CloseIcon size={13} />
+                <PlusIcon size={16} />
               </button>
             </div>
-          ))}
-          {!IS_MOBILE && (
-            <button className="icon-btn new-tab" title="Local terminal" onClick={openLocalTerminal}>
-              <TerminalIcon size={16} />
-            </button>
-          )}
-          <button
-            className="icon-btn new-tab"
-            title="New connection"
-            onClick={() => {
-              setSection("hosts");
-              setActive(HOME);
-            }}
-          >
-            <PlusIcon size={16} />
-          </button>
-        </div>
+          </>
+        )}
       </nav>
 
       <div className="body">
@@ -367,7 +389,7 @@ export default function App() {
           <aside className="sidebar">
             {SECTIONS.filter((s) => !IS_MOBILE || MOBILE_SECTIONS.includes(s.key)).map(({ key, label, icon: Icon }) => (
               <button key={key} className={`nav-item ${section === key ? "active" : ""}`} onClick={() => setSection(key)}>
-                <Icon size={18} />
+                <Icon size={IS_MOBILE ? 21 : 18} />
                 {label}
               </button>
             ))}
@@ -419,6 +441,7 @@ export default function App() {
               />
             )}
             {section === "snippets" && <SnippetsPage snippets={snippets} onChanged={reloadSnippets} />}
+            {section === "history" && active === HOME && <HistoryPage tabs={tabs} />}
             {section === "known" && <KnownHostsPage active={active === HOME && section === "known"} />}
             {section === "settings" && (
               <SettingsPage

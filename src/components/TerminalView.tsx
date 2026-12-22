@@ -11,11 +11,10 @@ import {
   cwdFromPrompt,
   emptyLine,
   type LineState,
-  loadHistory,
-  rememberCommand,
   suggest,
   type Suggestion,
 } from "../completion";
+import { loadHistory, rememberCommand, visibleCommand } from "../history";
 import { hasPlaceholder } from "../snippetLibrary";
 import { BoltIcon, CloseIcon, SearchIcon, SparkleIcon } from "./icons";
 import { IS_MOBILE } from "../platform";
@@ -84,10 +83,12 @@ export function TerminalView({
   const closedRef = useRef(closed);
   closedRef.current = closed;
 
+  const [category, setCategory] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
   const [query, setQuery] = useState("");
 
   // ---- Inline completion state -------------------------------------------
+  const pendingEcho = useRef<string | null>(null);
   const lineRef = useRef<LineState>(emptyLine);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const suggestionsRef = useRef<Suggestion[]>([]);
@@ -170,7 +171,9 @@ export function TerminalView({
   }, []);
 
   const onExecuted = (command: string) => {
-    rememberCommand(command);
+    // Wait for the shell's newline so delayed SSH echo and pasted input
+    // have reached the screen. Never store hidden prompt responses.
+    pendingEcho.current = visibleCommand(command) ? command : null;
     cwdRef.current = cwdAfter(cwdRef.current, command);
   };
 
@@ -257,6 +260,18 @@ export function TerminalView({
       sessionRef.current.write(data);
       refreshSuggestions();
     });
+    const echo = term.onLineFeed(() => {
+      const command = pendingEcho.current;
+      pendingEcho.current = null;
+      const buffer = term.buffer.active;
+      if (!command || buffer.type !== "normal") return;
+      const row = buffer.baseY + buffer.cursorY - 1;
+      let screen = buffer.getLine(row)?.translateToString(true) ?? "";
+      for (let i = row; i > 0 && screen.length < 600 && buffer.getLine(i)?.isWrapped; i--) {
+        screen = (buffer.getLine(i - 1)?.translateToString(false) ?? "") + screen;
+      }
+      rememberCommand(command, screen);
+    });
     const cursor = term.onCursorMove(() => {
       if (suggestionsRef.current.length > 0) placePopup();
       // At an empty prompt, read the working directory from it (user@host:~/dir$).
@@ -282,6 +297,7 @@ export function TerminalView({
       detachTouch?.();
       observer.disconnect();
       input.dispose();
+      echo.dispose();
       cursor.dispose();
       resize.dispose();
       term.dispose();
@@ -297,11 +313,12 @@ export function TerminalView({
     setClosed(undefined);
     closedRef.current = undefined;
     lineRef.current = emptyLine;
+    pendingEcho.current = null;
     cwdRef.current = "~";
     listingsRef.current.clear();
     remoteHistoryRef.current = [];
     void session.history().then(
-      (h) => (remoteHistoryRef.current = h),
+      (h) => (remoteHistoryRef.current = h.filter(visibleCommand)),
       () => {},
     );
     fitRef.current?.fit();
@@ -411,13 +428,18 @@ export function TerminalView({
 
   const runSnippet = (s: Snippet) => {
     // Commands with <placeholders> are typed but not run, so they can be edited.
-    if (hasPlaceholder(s.command)) typeText("\x15" + s.command);
+    if (closed !== undefined) return;
+    if (IS_MOBILE) {
+      setPanelOpen(false);
+      termRef.current?.paste(s.command.replace(/[\r\n]+/g, " "));
+    } else if (hasPlaceholder(s.command)) typeText("\x15" + s.command);
     else typeText(s.command.replace(/\r?\n/g, "\r") + "\r");
     termRef.current?.focus();
   };
 
-  const filtered = snippets.filter((s) =>
-    [s.name, s.command, s.category ?? ""].some((v) => v.toLowerCase().includes(query.toLowerCase())),
+  const categories = [...new Set(snippets.map(s => s.category).filter((c): c is string => !!c))].sort();
+  const filtered = snippets.filter(s => (!category || s.category === category) &&
+    [s.name, s.command, s.category ?? ""].some(v => v.toLowerCase().includes(query.trim().toLowerCase())),
   );
 
   return (
@@ -514,6 +536,9 @@ export function TerminalView({
 
       {IS_MOBILE && (
         <div className="keybar" role="toolbar" aria-label="Extra keys">
+          <button title="Snippets" aria-label="Snippets" onClick={() => setPanelOpen(true)}>
+            <BoltIcon size={18} />
+          </button>
           {(
             [
               ["Esc", "\x1b"],
@@ -560,7 +585,7 @@ export function TerminalView({
       {panelOpen && (
         <aside className="snippet-panel">
           <header>
-            <strong>Snippets</strong>
+            <strong>Snippets · {filtered.length}</strong>
             <button className="icon-btn" onClick={() => setPanelOpen(false)} title="Close">
               <CloseIcon size={16} />
             </button>
@@ -571,14 +596,20 @@ export function TerminalView({
             </span>
             <input placeholder="Filter" value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
+          <select value={category} onChange={e => setCategory(e.target.value)} aria-label="Snippet category">
+            <option value="">All categories</option>
+            {categories.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
           <div className="snippet-list">
+            {!!snippets.length && !filtered.length && <p className="muted small">No matching snippets.</p>}
             {snippets.length === 0 && <p className="muted small">No snippets yet. Add some in the Snippets section.</p>}
             {filtered.map((s) => (
               <button
                 key={s.id}
                 className="snippet-item"
+                disabled={closed !== undefined}
                 onClick={() => runSnippet(s)}
-                title={hasPlaceholder(s.command) ? "Insert (fill in the <placeholders>)" : "Run in this terminal"}
+                title={IS_MOBILE ? "Insert command" : hasPlaceholder(s.command) ? "Insert (fill in the <placeholders>)" : "Run in this terminal"}
               >
                 <strong>{s.name}</strong>
                 <code>{s.command.split("\n")[0]}</code>

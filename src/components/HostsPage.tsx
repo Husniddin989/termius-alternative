@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { Host } from "../api";
 import { useContextMenu } from "./ContextMenu";
 import { OsIcon } from "./OsIcon";
-import { ChevronLeft, DownloadIcon, EditIcon, GridIcon, GroupIcon, ListIcon, PlusIcon, SearchIcon, TerminalIcon } from "./icons";
+import { ChevronLeft, CloseIcon, DownloadIcon, EditIcon, GridIcon, GroupIcon, ListIcon, PlusIcon, SearchIcon, TerminalIcon } from "./icons";
 import { IS_MOBILE } from "../platform";
 
 interface Props {
@@ -105,18 +105,27 @@ export function HostsPage(props: Props) {
       >
         <SearchIcon size={16} className="muted" />
         <input
-          placeholder="Search hosts, or type user@host to connect"
+          placeholder={IS_MOBILE ? "Search or enter user@host" : "Search hosts, or type user@host to connect"}
+          aria-label="Search hosts or connect"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        {IS_MOBILE && query && (
+          <button type="button" className="icon-btn" aria-label="Clear search" onClick={() => setQuery("")}>
+            <CloseIcon size={18} />
+          </button>
+        )}
         {(quick || (query && sorted.length === 1)) && (
           <button type="submit" className="omnibar-connect">
-            Connect ↵
+            {IS_MOBILE ? "Connect" : "Connect ↵"}
           </button>
         )}
       </form>
 
-      <div className="toolbar">
+      <div className="toolbar host-tools">
         <button className="toolbar-btn" onClick={() => onNew(group)}>
           <PlusIcon size={16} /> New host
         </button>
@@ -174,8 +183,9 @@ export function HostsPage(props: Props) {
         {(sorted.length > 0 || !showGroups) && <h2 className="section-title">Hosts</h2>}
         {hosts.length === 0 && (
           <div className="empty-state">
+            {IS_MOBILE && <TerminalIcon size={32} />}
             <p>No hosts yet. Add one, or type <code>ssh user@hostname</code> above to connect right away.</p>
-            <div className="empty-actions">
+            {!IS_MOBILE && <div className="empty-actions">
               <button className="primary" onClick={() => onNew(null)}>
                 <PlusIcon size={16} /> New host
               </button>
@@ -184,7 +194,7 @@ export function HostsPage(props: Props) {
                   <DownloadIcon size={16} /> Import from Termius / SSH config
                 </button>
               )}
-            </div>
+            </div>}
           </div>
         )}
         {hosts.length > 0 && sorted.length === 0 && (
@@ -213,7 +223,7 @@ export function HostsPage(props: Props) {
               {IS_MOBILE && (
                 <button
                   className="icon-btn card-edit"
-                  aria-label="Edit host"
+                  aria-label={`Edit ${h.label}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelect(h);

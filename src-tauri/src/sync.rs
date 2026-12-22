@@ -349,7 +349,8 @@ pub fn local_vault(dir: &Path, store: &dyn SecretStore) -> anyhow::Result<Vault>
     let synced = synced_keys_dir(dir);
     let mut keys = BTreeMap::new();
     for path in key_paths(&hosts) {
-        let entry = match keyfiles::read(&keyfiles::expand_home(&path)) {
+        let real = if keyfiles::managed(&path) { None } else { keyfiles::read(&keyfiles::expand_home(&path)) };
+        let entry = match real {
             Some((value, modified)) => Some(SecretEntry { value, updated_at: modified }),
             None => keyfiles::read(&keyfiles::synced_copy(&synced, &path)).map(|(value, _)| SecretEntry {
                 value,
@@ -402,8 +403,14 @@ fn apply(dir: &Path, store: &dyn SecretStore, merged: &Vault, local: &Vault) -> 
     }
     // Never touch a real key file; only the app's own synced copies.
     let synced = synced_keys_dir(dir);
+    // The device that created the vault may never have downloaded its own key.
+    for (path, entry) in &local.keys {
+        if keyfiles::managed(path) {
+            meta.key_times.insert(path.clone(), entry.updated_at);
+        }
+    }
     for (path, entry) in &merged.keys {
-        if keyfiles::expand_home(path).exists() || local.keys.get(path) == Some(entry) {
+        if (!keyfiles::managed(path) && keyfiles::expand_home(path).exists()) || local.keys.get(path) == Some(entry) {
             continue;
         }
         keyfiles::write_private(&keyfiles::synced_copy(&synced, path), &entry.value)?;
@@ -412,7 +419,10 @@ fn apply(dir: &Path, store: &dyn SecretStore, merged: &Vault, local: &Vault) -> 
     }
     for path in meta.key_times.keys().cloned().collect::<Vec<_>>() {
         if !merged.keys.contains_key(&path) {
-            let _ = std::fs::remove_file(keyfiles::synced_copy(&synced, &path));
+            match std::fs::remove_file(keyfiles::synced_copy(&synced, &path)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
             meta.key_times.remove(&path);
         }
     }
@@ -1000,6 +1010,40 @@ mod tests {
             std::fs::remove_dir_all(d).unwrap();
         }
     }
+    #[tokio::test]
+    async fn managed_key_sync_and_removal() {
+        use russh::keys::{ssh_key::LineEnding, Algorithm, PrivateKey};
+        let (api, gists) = fake_github("tok").await;
+        let http = reqwest::Client::new();
+        let gh = GitHub { http: &http, api: &api, token: "tok" };
+        let (laptop, phone) = (temp_dir(), temp_dir());
+        let keys = MemSecrets::default();
+        let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        let text = key.to_openssh(LineEnding::LF).unwrap();
+        let reference = keyfiles::import(&synced_keys_dir(&laptop), &text, None).unwrap();
+        let mut server = host("h1", "web", 0);
+        server.auth_method = AuthMethod::Key;
+        server.key_path = Some(reference.clone());
+        JsonStore::<Host>::new(&laptop, "hosts.json").write(&[server]).unwrap();
+        sync(&laptop, &keys, &gh, "pw", true).await.unwrap();
+        assert!(!gists.lock().unwrap().values().next().unwrap().contains("OPENSSH"));
+        sync(&phone, &keys, &gh, "pw", false).await.unwrap();
+        let path = keyfiles::resolve(&synced_keys_dir(&phone), &reference);
+        let loaded = russh::keys::load_secret_key(&path, None).unwrap();
+        assert_eq!(key.public_key(), loaded.public_key());
+        let hosts = JsonStore::<Host>::new(&phone, "hosts.json");
+        let mut saved = hosts.list().unwrap().remove(0);
+        saved.auth_method = AuthMethod::Password;
+        saved.key_path = None;
+        hosts.save(saved).unwrap();
+        sync(&phone, &keys, &gh, "pw", false).await.unwrap();
+        sync(&laptop, &keys, &gh, "pw", false).await.unwrap();
+        for d in [laptop, phone] {
+            assert!(!keyfiles::resolve(&synced_keys_dir(&d), &reference).exists());
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn private_keys_reach_devices_without_them() {
         let (api, gists) = fake_github("tok").await;

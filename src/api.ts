@@ -36,6 +36,7 @@ export interface Settings {
   aiModel: string;
   aiIncludeOutput: boolean;
   librarySeeded: boolean;
+  libraryVersion: number;
   persistentSsh: boolean;
   theme: string;
 }
@@ -124,11 +125,16 @@ function crud<T>(noun: string, key: string) {
   };
 }
 
-export const hostsApi = crud<Host>("hosts", "host");
+export const hostsApi = {
+  ...crud<Host>("hosts", "host"),
+  importKey: (host: Host, privateKey: string, keyPassphrase: string | null) =>
+    changed(invoke<Host>("hosts_save", { host, privateKey, keyPassphrase })),
+};
 export const snippetsApi = {
   ...crud<Snippet>("snippets", "snippet"),
   /** Adds the snippets whose command isn't saved yet; returns how many were added. */
-  seed: (snippets: Snippet[]) => changed(invoke<number>("snippets_seed", { snippets })),
+  seed: (snippets: Snippet[], version?: number) =>
+    changed(invoke<number>("snippets_seed", { snippets, version })),
 };
 
 export const settingsApi = {

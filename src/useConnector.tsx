@@ -29,7 +29,8 @@ export function forgetSessionAuth(hostId: string) {
 async function storedAuth(host: Host): Promise<{ auth: Auth | null; error: string | null }> {
   if (host.authMethod === "agent") return { auth: { kind: "agent" }, error: null };
   const cached = host.id ? sessionAuth.get(host.id) : undefined;
-  if (cached) return { auth: cached, error: null };
+  if (cached && cached.kind === host.authMethod && (cached.kind !== "key" || cached.keyPath === host.keyPath))
+    return { auth: cached, error: null };
   if (!host.id) return { auth: null, error: null };
   let secret: string | null;
   try {

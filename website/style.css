@@ -484,3 +484,50 @@ details li {
     font-size: 16px;
   }
 }
+
+.updates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: clamp(24px, 5vw, 70px);
+  padding-block: 64px;
+  scroll-margin-top: 54px;
+}
+.updates > * { min-width: 0; }
+.updates h2 { margin: 16px 0 10px; font-size: clamp(28px, 3.4vw, 38px); line-height: 1.2; }
+.updates h3 { margin: 18px 0 4px; font-size: 17px; }
+.updates p { margin: 0; font-size: 15px; color: #a8b4c5; }
+.examples {
+  padding: clamp(14px, 2.5vw, 26px);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.examples h3 { margin-top: 0; font-size: 21px; }
+#tasks { display: grid; gap: 6px; margin: 20px 0; }
+#tasks button {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  padding: 12px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+#tasks button[aria-pressed="true"], #tasks button:hover {
+  color: var(--accent);
+  border-color: var(--accent-2);
+  background: var(--accent-soft);
+}
+.examples .copy { min-height: 36px; }
+#example-command { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+@media (max-width: 900px) {
+  .updates { grid-template-columns: 1fr; padding-block: 34px; }
+}

@@ -3,6 +3,18 @@
 const RELEASES = "https://github.com/Husniddin989/termius-alternative/releases/latest/download/";
 
 const UZ = {
+  sourceBadge: "0.1.3 · Manba kodi ↗",
+  snipTitle: "21 toifada 200 ta tayyor buyruq",
+  snipIntro: "Terminalda ⚡ tugmasini bosing. Buyruqni nomi yoki toifasi bo‘yicha toping. Android’da uni tanlab, Enter bosishdan oldin tekshiring.",
+  historyTitle: "Buyruqlar tarixi",
+  historyIntro: "Qurilmadagi 500 tagacha takrorlanmagan buyruqni qidiring, nusxalang yoki o‘chiring. Bash yoki Zsh tarixini ko‘rish uchun ochiq terminalni tanlang.",
+  importTitle: "SSH kalitini saqlash",
+  importIntro: "Host sozlamalarida Key → Import key orqali faylni tanlang yoki yopiq kalit matnini kiriting. Sinxronlash yoqilgan bo‘lsa, kalit ham shifrlangan holda saqlanadi.",
+  resumeTitle: "Terminaldagi ishni davom ettirish",
+  resumeIntro: "Serverda tmux bo‘lsa, yangi tab ochishdan oldin Settings’da doimiy sessiyalarni yoqing. Tarmoq uzilsa, Reconnect orqali avvalgi terminalga qayting.",
+  examplesTitle: "Buyruq tanlang",
+  examplesInfo: "Vazifani tanlab, buyruqni ko‘ring. Nusxalash buyruqni ishga tushirmaydi.",
+
   navFeatures: "Imkoniyatlar",
   navDownload: "Yuklab olish",
   pill: "Bepul va ochiq kodli",
@@ -20,9 +32,9 @@ const UZ = {
   f3t: "Buyruqni AI yozib beradi",
   f3d: "Nima kerakligini istalgan tilda yozing — tayyor buyruqni olasiz. Ollama bilan lokal va bepul ishlaydi yoki o'z Claude API kalitingiz bilan. Xavfli buyruqlar alohida belgilanadi.",
   f4t: "Hostlar, guruhlar, jump host",
-  f4d: "Serverlarni guruhlarga ajrating, parol, kalit yoki SSH agent bilan ulaning, bastion orqali o'ting. Parollar tizim keychain'ida saqlanadi.",
+  f4d: "Serverlarni guruhlang va parol, yopiq kalit yoki oraliq server orqali ulaning. Kompyuterda SSH agentdan ham foydalanish mumkin.",
   f5t: "Telefonda haqiqiy terminal",
-  f5d: "Qo'shimcha tugmalar (Esc, Tab, Ctrl, strelkalar), barmoq bilan scroll, fonda ham uzilmaydigan va tarmoq almashganda o'zi qayta ulanadigan sessiyalar.",
+  f5d: "Klaviatura ustidagi Esc, Tab, Ctrl va yo‘nalish tugmalaridan foydalaning. Terminal matnini barmoq bilan aylantiring.",
   f6t: "SFTP va port forwarding",
   f6d: "Fayllarni kompyuter va server orasida sudrab ko'chiring. Local (-L) va SOCKS (-D) tunnellarni bir bosishda yoqib-o'chiring.",
   f7t: "Xavfsiz",
@@ -32,7 +44,7 @@ const UZ = {
   cap1: "Hostlar va guruhlar; har bir serverning OS'i birinchi ulanishda aniqlanadi.",
   cap2: "O'sha hostlar telefoningizda.",
   downloadTitle: "Yuklab olish",
-  downloadSub: "Qurilmangizga mos versiyani tanlang. Barcha versiyalar bepul.",
+  downloadSub: "Yuklab olish havolalari oxirgi ommaviy relizga olib boradi. 0.1.3 imkoniyatlari uchun ilovani manba kodidan yig‘ing.",
   dl: "Yuklab olish",
   howInstall: "Qanday o'rnatiladi",
   macMeta: "Apple Silicon va Intel · macOS 11+",
@@ -95,7 +107,31 @@ function t(key, fallback) {
   return lang === "uz" && UZ[key] ? UZ[key] : fallback;
 }
 
+const examples = [
+  ["Linux", "Check server load, RAM and disk", "Server yuklamasi, RAM va disk", "uptime && free -h && df -h /"],
+  ["Docker", "Find unhealthy containers", "Nosog‘lom konteynerlarni topish", "docker ps --filter health=unhealthy"],
+  ["Git", "Review staged changes", "Commitga tayyor o‘zgarishlarni ko‘rish", "git diff --cached --stat"],
+  ["PostgreSQL", "Check database readiness", "Baza ulanishga tayyormi?", "pg_isready"],
+  ["tmux", "List persistent sessions", "Doimiy sessiyalarni ko‘rish", "tmux list-sessions"],
+  ["Kubernetes", "Check the active context", "Faol kontekstni tekshirish", "kubectl config current-context"],
+];
+const tasks = document.getElementById("tasks");
+function selectTask(index) {
+  tasks.querySelectorAll("button").forEach((btn, i) => btn.setAttribute("aria-pressed", String(index === i)));
+  document.getElementById("example-command").textContent = examples[index][3];
+}
+examples.forEach(([tool], index) => {
+  const button = document.createElement("button");
+  const label = document.createElement("strong");
+  label.textContent = tool;
+  button.append(label, document.createElement("span"));
+  button.addEventListener("click", () => selectTask(index));
+  tasks.append(button);
+});
+selectTask(0);
+
 function render() {
+  tasks.querySelectorAll("span").forEach((span, i) => { span.textContent = examples[i][lang === "uz" ? 2 : 1]; });
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.dataset.i18n;

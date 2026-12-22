@@ -173,9 +173,120 @@ function libraryId(category: string, name: string) {
   return `lib-${slug(category)}-${slug(name)}`;
 }
 
-export const LIBRARY_SNIPPETS: Snippet[] = Object.entries(LIBRARY).flatMap(([category, items]) =>
+const ADDITIONS: typeof LIBRARY = {
+  "Server health": [
+    ["Quick health check", "uptime && free -h && df -h /"],
+    ["CPU and memory pressure samples", "vmstat 1 5"],
+    ["Disk latency and utilization", "iostat -xz 1 3"],
+    ["Swap devices", "swapon --show"],
+    ["Mounted filesystems", "findmnt -o TARGET,SOURCE,FSTYPE,SIZE,AVAIL"],
+    ["Largest folders under /var", "sudo du -xhd1 /var | sort -rh | head -20"],
+    ["Deleted files still held open", "sudo lsof +L1 | head -40"],
+    ["Boot duration by service", "systemd-analyze blame | head -20"],
+    ["Recent out of memory events", "journalctl -k --since yesterday --no-pager | grep -Ei 'out of memory|oom-kill|killed process'"],
+  ],
+  Services: [
+    ["Recent service errors", "journalctl -u '<service>' -p err -n 50 --no-pager"],
+    ["Service restart count and exit status", "systemctl show '<service>' -p NRestarts -p ExecMainStatus -p ActiveEnterTimestamp"],
+    ["Service dependencies", "systemctl list-dependencies '<service>' --no-pager"],
+    ["Service enabled at boot", "systemctl is-enabled '<service>'"],
+    ["Previous boot warnings", "journalctl -b -1 -p warning -n 100 --no-pager"],
+    ["Recent cron activity", "journalctl -u cron -u crond --since today -n 50 --no-pager"],
+  ],
+  "HTTP & DNS": [
+    ["HTTP status and response time", "curl -sS -o /dev/null --max-time 15 -w 'HTTP %{http_code} · %{time_total}s\\n' '<url>'"],
+    ["DNS, TCP, TLS and first byte timings", "curl -sS -o /dev/null --max-time 20 -w 'DNS %{time_namelookup} TCP %{time_connect} TLS %{time_appconnect} TTFB %{time_starttransfer}\\n' '<url>'"],
+    ["Follow redirect headers", "curl -sSIL --max-redirs 5 --max-time 20 '<url>'"],
+    ["IPv4 and IPv6 DNS records", "dig +short A '<domain>' && dig +short AAAA '<domain>'"],
+    ["Domain nameservers", "dig +short NS '<domain>'"],
+    ["Local DNS resolver status", "resolvectl status"],
+    ["Network interface errors", "ip -s link"],
+    ["Socket usage summary", "ss -s"],
+  ],
+  Nginx: [
+    ["Latest upstream errors", "sudo tail -n 1000 /var/log/nginx/error.log | grep upstream | tail -30"],
+    ["Recent 5xx responses", "sudo tail -n 5000 /var/log/nginx/access.log | awk '$9 ~ /^5[0-9][0-9]$/' | tail -30"],
+    ["HTTP status counts", "sudo tail -n 10000 /var/log/nginx/access.log | awk '{print $9}' | sort | uniq -c | sort -rn"],
+    ["Nginx build options", "nginx -V 2>&1"],
+  ],
+  Docker: [
+    ["Container restart counts", "docker ps -aq | xargs -r docker inspect --format '{{.Name}} {{.RestartCount}}'"],
+    ["Unhealthy containers", "docker ps --filter health=unhealthy"],
+    ["Stopped containers", "docker ps -a --filter status=exited"],
+    ["Container logs from last 10 minutes", "docker logs --since 10m --tail 200 '<container>'"],
+    ["Container health and exit code", "docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' '<container>'"],
+    ["Container port mappings", "docker port '<container>'"],
+    ["Docker volumes", "docker volume ls"],
+    ["Docker networks", "docker network ls"],
+  ],
+  "Docker Compose": [
+    ["All Compose projects", "docker compose ls -a"],
+    ["Validate Compose file", "docker compose config --quiet"],
+    ["List configured service names", "docker compose config --services"],
+    ["Recent service logs", "docker compose logs --since 15m --tail 100 '<service>'"],
+    ["Service processes", "docker compose top"],
+  ],
+  PostgreSQL: [
+    ["Database sizes", "sudo -u postgres psql -c 'SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database ORDER BY pg_database_size(datname) DESC;'"],
+    ["Connections by database and state", "sudo -u postgres psql -c 'SELECT datname, state, count(*) FROM pg_stat_activity GROUP BY 1,2 ORDER BY 3 DESC;'"],
+    ["Blocked sessions", "sudo -u postgres psql -c 'SELECT pid, pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;'"],
+    ["Replication status", "sudo -u postgres psql -c 'SELECT application_name, state, sync_state, replay_lag FROM pg_stat_replication;'"],
+    ["Largest tables", "sudo -u postgres psql -d '<db>' -c 'SELECT schemaname, relname, pg_size_pretty(pg_total_relation_size(relid)) FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 20;'"],
+    ["Server readiness", "pg_isready"],
+    ["Connection limit", "sudo -u postgres psql -c 'SHOW max_connections;'"],
+  ],
+  Databases: [
+    ["MySQL database sizes", "sudo mysql -e 'SELECT table_schema, ROUND(SUM(data_length+index_length)/1048576,1) AS MiB FROM information_schema.tables GROUP BY table_schema ORDER BY MiB DESC;'"],
+    ["MySQL server status", "sudo mysqladmin status"],
+    ["Redis connected clients summary", "redis-cli INFO clients"],
+    ["Redis persistence status", "redis-cli INFO persistence"],
+    ["Redis key counts by database", "redis-cli INFO keyspace"],
+  ],
+  Git: [
+    ["Unstaged changes summary", "git diff --stat"],
+    ["Staged changes summary", "git diff --cached --stat"],
+    ["Local commits ahead of upstream", "git log --oneline '@{upstream}..HEAD'"],
+    ["Recent changes to a file", "git log -10 --oneline -- '<path>'"],
+    ["Latest commit details", "git show --stat -1"],
+    ["Saved stashes", "git stash list"],
+  ],
+  Kubernetes: [
+    ["Current cluster context", "kubectl config current-context"],
+    ["Namespaces", "kubectl get namespaces"],
+    ["Deployment rollout status", "kubectl rollout status deployment/'<name>' -n '<namespace>' --timeout=30s"],
+    ["Previous pod logs", "kubectl logs -p '<pod>' -n '<namespace>' --tail=100"],
+    ["Pod resource usage", "kubectl top pods -n '<namespace>'"],
+    ["Persistent volume claims", "kubectl get pvc -A"],
+  ],
+  "tmux & SSH": [
+    ["List persistent sessions", "tmux list-sessions"],
+    ["Attach to a named session", "tmux attach-session -t '<session>'"],
+    ["Start a named session", "tmux new-session -s '<session>'"],
+    ["List windows across sessions", "tmux list-windows -a"],
+    ["Check SSH server configuration", "sudo sshd -t"],
+  ],
+  "Files & backups": [
+    ["Preview folder sync", "rsync -avhn --itemize-changes -- '<source>/' '<destination>/'"],
+    ["Verify gzip archive integrity", "gzip -tv -- '<archive>.gz'"],
+    ["File checksum", "sha256sum -- '<file>'"],
+    ["File ownership and permissions", "stat -- '<path>'"],
+  ],
+};
+
+export const LIBRARY_VERSION = 2;
+
+const entries = (library: typeof LIBRARY): Snippet[] => Object.entries(library).flatMap(([category, items]) =>
   items.map(([name, command]) => ({ id: libraryId(category, name), name, command, category })),
 );
+
+const additions = entries(ADDITIONS);
+export const LIBRARY_SNIPPETS = [...entries(LIBRARY), ...additions];
+
+/** Upgrade only the new batch. Never restore a previous batch on startup. */
+export function missingBatch(seeded: boolean, version: number): Snippet[] {
+  if (!seeded) return LIBRARY_SNIPPETS;
+  return version < LIBRARY_VERSION ? additions : [];
+}
 
 /** True when the command has `<placeholder>` parts the user should fill in first. */
 export const hasPlaceholder = (command: string) => /<[a-z][a-z0-9_ -]*>/i.test(command);

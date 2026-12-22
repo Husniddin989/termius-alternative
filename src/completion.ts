@@ -55,30 +55,6 @@ export function applyInput(line: LineState, data: string): { line: LineState; ex
   return { line: { text, known }, executed };
 }
 
-const HISTORY_KEY = "commandHistory";
-const HISTORY_MAX = 500;
-
-export function loadHistory(): string[] {
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Records a command (most recent last, without duplicates). */
-export function rememberCommand(command: string) {
-  const history = loadHistory().filter((c) => c !== command);
-  history.push(command);
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-HISTORY_MAX)));
-  } catch {
-    // Storage full or unavailable: suggestions just won't include history.
-  }
-}
-
 export type SuggestionKind = "history" | "command" | "subcommand" | "option" | "dir" | "file";
 
 export interface Suggestion {
