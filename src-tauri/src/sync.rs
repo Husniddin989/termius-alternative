@@ -325,23 +325,30 @@ pub struct Keychain;
 
 impl SecretStore for Keychain {
     fn get(&self, account: &str) -> anyhow::Result<Option<String>> {
-        secrets::get(account)
+        secrets::get(account).map_err(|e| e.context("Keychain read failed"))
     }
     fn set(&self, account: &str, secret: &str) -> anyhow::Result<()> {
-        secrets::set(account, secret)
+        secrets::set(account, secret).map_err(|e| e.context("Keychain write failed"))
     }
     fn delete(&self, account: &str) -> anyhow::Result<()> {
-        secrets::delete(account)
+        secrets::delete(account).map_err(|e| e.context("Keychain deletion failed"))
     }
 }
 
-pub fn local_vault(dir: &Path, store: &dyn SecretStore) -> anyhow::Result<Vault> {
+fn local_vault(dir: &Path, store: &dyn SecretStore, remote: Option<&Vault>) -> anyhow::Result<Vault> {
     let meta = load_meta(dir)?;
     let hosts = JsonStore::<Host>::new(dir, "hosts.json").list()?;
     let mut secrets = BTreeMap::new();
     for host in &hosts {
-        if let Some(value) = store.get(&host.id)? {
-            let updated_at = meta.secret_times.get(&host.id).copied().unwrap_or(0);
+        // A positive matching version means Myterm already synced this item.
+        // Reuse the authenticated vault entry for merging, never for SSH login.
+        let updated_at = meta.secret_times.get(&host.id).copied().unwrap_or(0);
+        let synced = remote
+            .and_then(|v| v.secrets.get(&host.id))
+            .filter(|entry| updated_at > 0 && entry.updated_at == updated_at);
+        if let Some(entry) = synced {
+            secrets.insert(host.id.clone(), entry.clone());
+        } else if let Some(value) = store.get(&host.id)? {
             secrets.insert(host.id.clone(), SecretEntry { value, updated_at });
         }
     }
@@ -599,10 +606,10 @@ pub async fn sync(
         None if allow_create => None,
         None => anyhow::bail!("No sync gist found. Set up sync again."),
     };
-    let local = local_vault(dir, store)?;
 
     let (merged, changed, pushed) = match remote_text {
         None => {
+            let local = local_vault(dir, store, None)?;
             // Only explicit first-time setup may publish a new vault.
             let id = gh.create(&encrypt(&local, passphrase)?).await?;
             gist_id = Some(id);
@@ -610,6 +617,8 @@ pub async fn sync(
         }
         Some(text) => {
             let remote = decrypt(&text, passphrase)?;
+            let same_vault = !allow_create && gist_id == meta.gist_id;
+            let local = local_vault(dir, store, same_vault.then_some(&remote))?;
             let merged = merge(local.clone(), remote.clone());
             let changed = apply(dir, store, &merged, &local)?;
             let pushed = merged != remote;
@@ -893,6 +902,39 @@ mod tests {
             self.0.lock().unwrap().remove(account);
             Ok(())
         }
+    }
+
+    #[test]
+    fn unchanged_secrets_do_not_prompt_during_sync() {
+        struct Locked;
+        impl SecretStore for Locked {
+            fn get(&self, _: &str) -> anyhow::Result<Option<String>> { anyhow::bail!("locked") }
+            fn set(&self, _: &str, _: &str) -> anyhow::Result<()> { panic!("unexpected write") }
+            fn delete(&self, _: &str) -> anyhow::Result<()> { panic!("unexpected delete") }
+        }
+        let dir = temp_dir();
+        let mut meta = SyncMeta::default();
+        let mut remote = Vault::default();
+        for i in 0..295 {
+            let id = format!("test-{i}");
+            remote.hosts.push(host(&id, "test", 1));
+            remote.secrets.insert(id.clone(), secret("fixture", 12));
+            meta.secret_times.insert(id, 12);
+        }
+        JsonStore::<Host>::new(&dir, "hosts.json").write(&remote.hosts).unwrap();
+        save_meta(&dir, &meta).unwrap();
+        let local = local_vault(&dir, &Locked, Some(&remote)).unwrap();
+        assert_eq!(local.secrets, remote.secrets);
+        assert!(!apply(&dir, &Locked, &remote, &local).unwrap());
+        assert!(local_vault(&dir, &Locked, None).is_err());
+        meta.secret_times.insert("test-0".into(), 13);
+        save_meta(&dir, &meta).unwrap();
+        assert!(local_vault(&dir, &Locked, Some(&remote)).is_err());
+        let keys = MemSecrets::default();
+        keys.set("test-0", "edited").unwrap();
+        let changed = local_vault(&dir, &keys, Some(&remote)).unwrap();
+        assert_eq!(changed.secrets["test-0"], secret("edited", 13));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn temp_dir() -> PathBuf {

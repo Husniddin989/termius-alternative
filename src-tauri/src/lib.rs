@@ -220,7 +220,8 @@ struct SyncStatus {
 
 fn sync_status_of(dir: &std::path::Path) -> anyhow::Result<SyncStatus> {
     let meta = sync::load_meta(dir)?;
-    let enabled = meta.login.is_some() && secrets::get(sync::TOKEN_ACCOUNT)?.is_some();
+    // Showing status must not request Keychain access. sync_now checks both credentials.
+    let enabled = meta.login.is_some();
     Ok(SyncStatus {
         enabled,
         login: meta.login,
@@ -280,12 +281,19 @@ async fn sync_now(state: State<'_, AppState>) -> CmdResult<Option<sync::SyncRepo
     if sync::load_meta(&state.data_dir).map_err(err)?.login.is_none() {
         return Ok(None);
     }
-    let (Some(token), Some(passphrase)) = (
-        secrets::get(sync::TOKEN_ACCOUNT).map_err(err)?,
-        secrets::get(sync::PASSPHRASE_ACCOUNT).map_err(err)?,
-    ) else {
-        return Err("Missing sync credentials. Set up sync again.".into());
+    let credential = |account| {
+        secrets::get(account)
+            .map_err(|_| "Keychain access failed. Check access and press Sync now.".to_string())?
+            .ok_or_else(|| "Missing sync credentials. Turn sync off and set it up again.".to_string())
     };
+    let credentials = credential(sync::TOKEN_ACCOUNT)
+        .and_then(|token| credential(sync::PASSPHRASE_ACCOUNT).map(|pass| (token, pass)));
+    let (token, passphrase) = credentials.inspect_err(|message| {
+        if let Ok(mut meta) = sync::load_meta(&state.data_dir) {
+            meta.last_error = Some(message.clone());
+            let _ = sync::save_meta(&state.data_dir, &meta);
+        }
+    })?;
     let gh = sync::GitHub { http: &state.http, api: sync::GITHUB_API, token: &token };
     run_sync(&state, &gh, &passphrase, false).await.map(Some)
 }

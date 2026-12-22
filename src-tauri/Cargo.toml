@@ -1,6 +1,6 @@
 [package]
 name = "termius-alternative"
-version = "0.1.3"
+version = "0.1.4"
 description = "Cross-platform SSH client"
 authors = ["husniddin989"]
 edition = "2021"

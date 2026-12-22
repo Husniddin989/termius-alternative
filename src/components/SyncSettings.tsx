@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { confirm } from "@tauri-apps/plugin-dialog";
+import { pauseForAccess } from "../syncAccess";
 import { openResource } from "../api";
 import type { SyncControl } from "../useSync";
 import { Field } from "./DetailsPanel";
@@ -74,6 +75,9 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
                 ? `Synced ${ago(status.lastSync)}`
                 : "Not synced yet"}
         </div>
+        {pauseForAccess(status.lastError) && !syncing && (
+          <p className="muted small">Automatic sync is paused. Press Sync now when you are ready to grant access.</p>
+        )}
         {error && !status.lastError && <p className="error small">{error}</p>}
         <div className="setting-row">
           <button className="primary" disabled={syncing} onClick={async () => {

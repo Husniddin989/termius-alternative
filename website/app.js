@@ -3,7 +3,7 @@
 const RELEASES = "https://github.com/Husniddin989/termius-alternative/releases/latest/download/";
 
 const UZ = {
-  sourceBadge: "0.1.3 · Manba kodi ↗",
+  sourceBadge: "0.1.4 · Manba kodi ↗",
   snipTitle: "21 toifada 200 ta tayyor buyruq",
   snipIntro: "Terminalda ⚡ tugmasini bosing. Buyruqni nomi yoki toifasi bo‘yicha toping. Android’da uni tanlab, Enter bosishdan oldin tekshiring.",
   historyTitle: "Buyruqlar tarixi",
@@ -44,7 +44,7 @@ const UZ = {
   cap1: "Hostlar va guruhlar; har bir serverning OS'i birinchi ulanishda aniqlanadi.",
   cap2: "O'sha hostlar telefoningizda.",
   downloadTitle: "Yuklab olish",
-  downloadSub: "Yuklab olish havolalari oxirgi ommaviy relizga olib boradi. 0.1.3 imkoniyatlari uchun ilovani manba kodidan yig‘ing.",
+  downloadSub: "Yuklab olish havolalari oxirgi ommaviy relizga olib boradi. 0.1.4 imkoniyatlari uchun ilovani manba kodidan yig‘ing.",
   dl: "Yuklab olish",
   howInstall: "Qanday o'rnatiladi",
   macMeta: "Apple Silicon va Intel · macOS 11+",

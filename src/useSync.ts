@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { pauseForAccess } from "./syncAccess";
 import { LOCAL_CHANGE_EVENT, syncApi, type SyncReport, type SyncStatus } from "./api";
 
 /** Pull other devices' changes this often while the app is open. */
@@ -55,9 +56,10 @@ export function useSync(onRemoteChange: () => void): SyncControl {
       } catch (e) {
         error = String(e);
       } finally {
+        await refresh();
+        lastRun.current = Date.now();
         running.current = null;
         setSyncing(false);
-        await refresh();
       }
       return error;
     })();
@@ -81,7 +83,7 @@ export function useSync(onRemoteChange: () => void): SyncControl {
     await refresh();
   }, [refresh]);
 
-  const enabled = !!status?.enabled;
+  const enabled = !!status?.enabled && !pauseForAccess(status.lastError);
 
   useEffect(() => {
     refresh();
@@ -95,10 +97,11 @@ export function useSync(onRemoteChange: () => void): SyncControl {
       window.clearTimeout(timer);
       timer = window.setTimeout(syncNow, DEBOUNCE_MS);
     };
+    const onTimer = () => { if (!running.current) void syncNow(); };
     const onFocus = () => {
-      if (document.visibilityState === "visible" && Date.now() - lastRun.current > FOCUS_GAP_MS) syncNow();
+      if (document.visibilityState === "visible" && Date.now() - lastRun.current > FOCUS_GAP_MS) onTimer();
     };
-    const interval = window.setInterval(syncNow, INTERVAL_MS);
+    const interval = window.setInterval(onTimer, INTERVAL_MS);
     window.addEventListener(LOCAL_CHANGE_EVENT, onLocal);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
