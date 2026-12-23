@@ -483,11 +483,6 @@ async fn ssh_list_dir(state: State<'_, AppState>, id: String, dir: String) -> Cm
 }
 
 #[tauri::command]
-async fn ssh_scrollback(state: State<'_, AppState>, id: String) -> CmdResult<String> {
-    state.sessions.scrollback(&id).await.map_err(err)
-}
-
-#[tauri::command]
 async fn ssh_history(state: State<'_, AppState>, id: String) -> CmdResult<Vec<String>> {
     state.sessions.history(&id).await.map_err(err)
 }
@@ -720,7 +715,6 @@ pub fn run() {
             import_preview,
             import_hosts,
             ssh_history,
-            ssh_scrollback,
             local_history,
             ssh_resize,
             ssh_close,

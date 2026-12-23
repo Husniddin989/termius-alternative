@@ -2,14 +2,14 @@ import type { Terminal, IMarker } from "@xterm/xterm";
 import { matches } from "./keyword";
 
 // Keep only visible markers, outside the byte stream and the copied text.
-export function colorOutput(term: Terminal, colors: string[]) {
+export function colorOutput(term: Terminal, colors: string[], tmux = false) {
   const marked = new Map<number, { text: string; markers: IMarker[] }>();
   let frame = 0;
   function refresh() {
     frame = 0;
     const buf = term.buffer.active;
     const first = buf.viewportY;
-    const end = buf.type === "normal" ? first + term.rows : first;
+    const end = buf.type === "normal" || tmux ? first + term.rows : first;
     for (const [row, entry] of marked) {
       if (row < first || row >= end || entry.markers.some(m => m.isDisposed || m.line !== row) ||
           buf.getLine(row)?.translateToString(true) !== entry.text) {
@@ -44,11 +44,16 @@ export function colorOutput(term: Terminal, colors: string[]) {
     }
   }
   const queue = () => { if (!frame) frame = requestAnimationFrame(refresh); };
-  const subs = [term.onWriteParsed(queue), term.onScroll(queue), term.onResize(queue), term.buffer.onBufferChange(queue)];
+  const clear = () => {
+    marked.forEach(entry => entry.markers.forEach(m => m.dispose()));
+    marked.clear();
+  };
+  const subs = [term.onWriteParsed(queue), term.onScroll(queue), term.onResize(queue),
+    term.buffer.onBufferChange(() => { clear(); queue(); })];
   queue();
   return () => {
     cancelAnimationFrame(frame);
     subs.forEach(s => s.dispose());
-    marked.forEach(entry => entry.markers.forEach(m => m.dispose()));
+    clear();
   };
 }

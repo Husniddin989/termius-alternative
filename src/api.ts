@@ -348,6 +348,12 @@ export class SshSession {
     this.listener = null;
   }
 
+  // Legacy xterm mouse packets contain byte-valued coordinates, not UTF-8.
+  writeBinary(packet: string) {
+    const data = Array.from(packet, c => c.charCodeAt(0) & 255);
+    return invoke(`${this.backend}_write`, { id: this.id, data });
+  }
+
   write(text: string) {
     const data = Array.from(new TextEncoder().encode(text));
     return invoke(`${this.backend}_write`, { id: this.id, data });
@@ -368,10 +374,6 @@ export class SshSession {
     const path = dir === "~" ? home : dir.startsWith("~/") ? `${home}/${dir.slice(2)}` : dir;
     const entries = await localApi.list(path);
     return entries.map((e) => (e.isDir ? `${e.name}/` : e.name));
-  }
-
-  scrollback(): Promise<string> {
-    return invoke<string>("ssh_scrollback", { id: this.id });
   }
 
   /** The user's shell history on that machine, oldest first. */

@@ -93,9 +93,11 @@ export default function App() {
   const [activeForwards, setActiveForwards] = useState<Record<string, string>>({});
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
   const [active, setActive] = useState<string>(HOME);
+  const [tools, setTools] = useState<HTMLDivElement | null>(null);
+  const focused = IS_MAC_DESKTOP && active !== HOME && active !== SFTP;
   const activeTab = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (IS_MOBILE) activeTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (IS_MOBILE || IS_MAC_DESKTOP) activeTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
   const [section, setSection] = useState<Section>("hosts");
   const [macGroup, setMacGroup] = useState<string | null>(null);
@@ -350,8 +352,8 @@ export default function App() {
   return (
     <MacContext.Provider value={design}>
     <div className="app" style={design.style}>
-      <nav className="topbar">
-        {IS_MAC_DESKTOP && <strong className="mac-brand"><span><TerminalIcon size={19} /></span>Myterm</strong>}
+      <nav className={focused ? "topbar session-bar" : "topbar"}>
+        {IS_MAC_DESKTOP && !focused && <strong className="mac-brand"><span><TerminalIcon size={19} /></span>Myterm</strong>}
         {IS_MOBILE && tabs.length === 0 ? (
           <div className="mobile-brand"><TerminalIcon size={23} /> Myterm</div>
         ) : (
@@ -406,10 +408,11 @@ export default function App() {
             </div>
           </>
         )}
+        {IS_MAC_DESKTOP && <div ref={setTools} className="session-tools" hidden={!focused} />}
       </nav>
 
       <div className="body">
-        <div className="home" hidden={active !== HOME && (!IS_MAC_DESKTOP || active === SFTP)}>
+        <div className="home" hidden={active !== HOME}>
           <aside className="sidebar">
             {IS_MAC_DESKTOP && <h2>Workspace</h2>}
             {SECTIONS.filter(s => (IS_MAC_DESKTOP ? s.key !== "history" : s.key !== "keychain") && (!IS_MOBILE || MOBILE_SECTIONS.includes(s.key))).map(({ key, label, icon: Icon }) => (
@@ -512,6 +515,7 @@ export default function App() {
         {tabs.map((tab) => (
           <TerminalView
             key={tab.key}
+            tools={tools}
             session={tab.session}
             openHistory={() => { setSection("history"); setActive(HOME); }}
             active={active === tab.key}

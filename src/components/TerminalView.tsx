@@ -19,7 +19,7 @@ import {
 import { echoed, loadHistory, rememberCommand, visibleCommand } from "../history";
 import { hasPlaceholder } from "../snippetLibrary";
 import { HistoryIcon, BoltIcon, CloseIcon, SearchIcon, SparkleIcon } from "./icons";
-import { MacScroll } from "./MacScroll";
+import { createPortal } from "react-dom";
 import { IS_MAC_DESKTOP, IS_MOBILE } from "../platform";
 import { attachTouchScroll } from "../touchScroll";
 
@@ -32,6 +32,7 @@ function withCtrl(ch: string): string {
 
 interface Props {
   session: SshSession;
+  tools: HTMLDivElement | null;
   openHistory: () => void;
   active: boolean;
   snippets: Snippet[];
@@ -61,6 +62,7 @@ const AI_SHORTCUT = IS_MAC ? "⌘K" : "Ctrl+Shift+K";
 
 export function TerminalView({
   session,
+  tools,
   openHistory,
   active,
   snippets,
@@ -254,9 +256,17 @@ export function TerminalView({
       return true;
     });
 
+    const binary = IS_MAC_DESKTOP ? term.onBinary(packet => {
+      if (closedRef.current === undefined) void sessionRef.current.writeBinary(packet);
+    }) : null;
     const input = term.onData((typed) => {
       if (closedRef.current !== undefined) {
         if (typed === "\r") onReconnectRef.current?.();
+        return;
+      }
+      // Do not feed SGR mouse reports into command history/completions.
+      if (IS_MAC_DESKTOP && /^\x1b\[<\d+;\d+;\d+[mM]$/.test(typed)) {
+        void sessionRef.current.write(typed);
         return;
       }
       let data = typed;
@@ -310,6 +320,7 @@ export function TerminalView({
     return () => {
       detachTouch?.();
       observer.disconnect();
+      binary?.dispose();
       input.dispose();
       echo.dispose();
       cursor.dispose();
@@ -360,7 +371,7 @@ export function TerminalView({
   }, [termTheme]);
 
   useEffect(() => {
-    if (active && !aiOpen && !areaRef.current?.querySelector(".tmux-snapshot")) {
+    if (active && !aiOpen) {
       fitRef.current?.fit();
       termRef.current?.focus();
     }
@@ -463,8 +474,8 @@ export function TerminalView({
 
   useEffect(() => {
     if (IS_MAC_DESKTOP && active && prefs.enabled && termRef.current)
-      return colorOutput(termRef.current, prefs.tones);
-  }, [prefs.tones, prefs.enabled, active, termTheme]);
+      return colorOutput(termRef.current, prefs.tones, !!session.resumeId);
+  }, [prefs.tones, prefs.enabled, active, termTheme, session.resumeId]);
 
   useEffect(() => {
     if (!historyOpen || !active) return;
@@ -481,11 +492,32 @@ export function TerminalView({
     [s.name, s.command, s.category ?? ""].some(v => v.toLowerCase().includes(query.trim().toLowerCase())),
   );
 
+  const actions = (
+    <div className="term-buttons" hidden={IS_MOBILE}>
+      <button className="term-btn" onClick={() => openAiRef.current()} title={`Ask AI for a command (${AI_SHORTCUT})`}>
+        <SparkleIcon size={16} />
+      </button>
+      {IS_MAC_DESKTOP && <>
+        <button className="term-btn" aria-pressed={historyOpen} title="History" onClick={() => {
+          setPanelOpen(false); setHistoryOpen(!historyOpen);
+        }}><HistoryIcon size={16} /><span>History</span></button>
+        <button className="term-btn" aria-pressed={panelOpen} title="Snippets" onClick={() => {
+          setHistoryOpen(false); setPanelOpen(!panelOpen);
+        }}><BoltIcon size={16} /><span>Snippets</span></button>
+      </>}
+      {!IS_MAC_DESKTOP && !panelOpen && (
+        <button className="term-btn" onClick={() => setPanelOpen(true)} title="Snippets">
+          <BoltIcon size={16} />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="terminal-wrap" hidden={!active}>
       <div className="terminal-area" ref={areaRef}>
         <div className="term-host" ref={containerRef} />
-        {IS_MAC_DESKTOP && <MacScroll key={session.id} session={session} termRef={termRef} active={active} />}
+
 
         {closed !== undefined && onReconnect && (
           <div className="reconnect-bar">
@@ -497,24 +529,7 @@ export function TerminalView({
           </div>
         )}
 
-        <div className="term-buttons" hidden={IS_MOBILE}>
-          <button className="term-btn" onClick={() => openAiRef.current()} title={`Ask AI for a command (${AI_SHORTCUT})`}>
-            <SparkleIcon size={16} />
-          </button>
-          {IS_MAC_DESKTOP && <>
-            <button className="term-btn" aria-pressed={historyOpen} title="History" onClick={() => {
-              setPanelOpen(false); setHistoryOpen(!historyOpen);
-            }}><HistoryIcon size={16} />History</button>
-            <button className="term-btn" aria-pressed={panelOpen} title="Snippets" onClick={() => {
-              setHistoryOpen(false); setPanelOpen(!panelOpen);
-            }}><BoltIcon size={16} />Snippets</button>
-          </>}
-          {!IS_MAC_DESKTOP && !panelOpen && (
-            <button className="term-btn" onClick={() => setPanelOpen(true)} title="Snippets">
-              <BoltIcon size={16} />
-            </button>
-          )}
-        </div>
+        {IS_MAC_DESKTOP ? active && tools && createPortal(actions, tools) : actions}
 
         {suggestions.length > 0 && popupPos && !aiOpen && (
           <div
