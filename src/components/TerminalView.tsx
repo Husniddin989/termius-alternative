@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { MacContext } from "./MacWorkspace";
+import { colorOutput } from "../terminalColors";
+import { useContext, useCallback, useEffect, useRef, useState } from "react";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -14,10 +16,11 @@ import {
   suggest,
   type Suggestion,
 } from "../completion";
-import { loadHistory, rememberCommand, visibleCommand } from "../history";
+import { echoed, loadHistory, rememberCommand, visibleCommand } from "../history";
 import { hasPlaceholder } from "../snippetLibrary";
-import { BoltIcon, CloseIcon, SearchIcon, SparkleIcon } from "./icons";
-import { IS_MOBILE } from "../platform";
+import { HistoryIcon, BoltIcon, CloseIcon, SearchIcon, SparkleIcon } from "./icons";
+import { MacScroll } from "./MacScroll";
+import { IS_MAC_DESKTOP, IS_MOBILE } from "../platform";
 import { attachTouchScroll } from "../touchScroll";
 
 /** Ctrl+key for a single typed character, e.g. "c" → ETX (Ctrl+C). */
@@ -29,6 +32,7 @@ function withCtrl(ch: string): string {
 
 interface Props {
   session: SshSession;
+  openHistory: () => void;
   active: boolean;
   snippets: Snippet[];
   /** Send recent terminal output along with AI requests. */
@@ -57,6 +61,7 @@ const AI_SHORTCUT = IS_MAC ? "⌘K" : "Ctrl+Shift+K";
 
 export function TerminalView({
   session,
+  openHistory,
   active,
   snippets,
   includeOutput,
@@ -84,6 +89,11 @@ export function TerminalView({
   closedRef.current = closed;
 
   const [category, setCategory] = useState("");
+  const {prefs} = useContext(MacContext);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [commands, setCommands] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
+  const recent = useRef<string[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -200,6 +210,7 @@ export function TerminalView({
   useEffect(() => {
     const term = new Terminal({
       cursorBlink: true,
+      ...(IS_MAC_DESKTOP ? { scrollback: 10000 } : {}),
       fontFamily: '"JetBrains Mono", "SF Mono", Menlo, "Cascadia Code", Consolas, monospace',
       fontSize: IS_MOBILE ? 13 : 14,
       lineHeight: 1.15,
@@ -271,6 +282,9 @@ export function TerminalView({
         screen = (buffer.getLine(i - 1)?.translateToString(false) ?? "") + screen;
       }
       rememberCommand(command, screen);
+      if (IS_MAC_DESKTOP && echoed(command, screen)) {
+        recent.current = [command, ...recent.current.filter(c => c !== command)].slice(0,500);
+      }
     });
     const cursor = term.onCursorMove(() => {
       if (suggestionsRef.current.length > 0) placePopup();
@@ -317,8 +331,9 @@ export function TerminalView({
     cwdRef.current = "~";
     listingsRef.current.clear();
     remoteHistoryRef.current = [];
+    let attached = true;
     void session.history().then(
-      (h) => (remoteHistoryRef.current = h.filter(visibleCommand)),
+      (h) => { if (attached) remoteHistoryRef.current = h.filter(visibleCommand); },
       () => {},
     );
     fitRef.current?.fit();
@@ -333,7 +348,7 @@ export function TerminalView({
         onClosedRef.current(reason);
       },
     });
-    return () => session.detach();
+    return () => { attached = false; session.detach(); };
   }, [session]);
 
   useEffect(() => {
@@ -345,7 +360,7 @@ export function TerminalView({
   }, [termTheme]);
 
   useEffect(() => {
-    if (active && !aiOpen) {
+    if (active && !aiOpen && !areaRef.current?.querySelector(".tmux-snapshot")) {
       fitRef.current?.fit();
       termRef.current?.focus();
     }
@@ -438,6 +453,30 @@ export function TerminalView({
   };
 
   const categories = [...new Set(snippets.map(s => s.category).filter((c): c is string => !!c))].sort();
+  useEffect(() => {
+    if (!IS_MAC_DESKTOP || !termRef.current) return;
+    const term = termRef.current;
+    term.options.fontFamily = '"' + prefs.font + '", monospace';
+    term.options.fontSize = prefs.size;
+    if (active) fitRef.current?.fit();
+  }, [prefs.size, prefs.font, active]);
+
+  useEffect(() => {
+    if (IS_MAC_DESKTOP && active && prefs.enabled && termRef.current)
+      return colorOutput(termRef.current, prefs.tones);
+  }, [prefs.tones, prefs.enabled, active, termTheme]);
+
+  useEffect(() => {
+    if (!historyOpen || !active) return;
+    let current = true;
+    const display = () => setCommands([...new Set([...recent.current, ...remoteHistoryRef.current.slice().reverse()])].slice(0,500));
+    display();
+    if (closed === undefined) void session.history().then(rows => {
+      if (current) { remoteHistoryRef.current = rows.filter(visibleCommand); display(); }
+    }, () => {});
+    return () => { current = false; };
+  }, [historyOpen, session, active, closed]);
+
   const filtered = snippets.filter(s => (!category || s.category === category) &&
     [s.name, s.command, s.category ?? ""].some(v => v.toLowerCase().includes(query.trim().toLowerCase())),
   );
@@ -446,6 +485,7 @@ export function TerminalView({
     <div className="terminal-wrap" hidden={!active}>
       <div className="terminal-area" ref={areaRef}>
         <div className="term-host" ref={containerRef} />
+        {IS_MAC_DESKTOP && <MacScroll key={session.id} session={session} termRef={termRef} active={active} />}
 
         {closed !== undefined && onReconnect && (
           <div className="reconnect-bar">
@@ -461,7 +501,15 @@ export function TerminalView({
           <button className="term-btn" onClick={() => openAiRef.current()} title={`Ask AI for a command (${AI_SHORTCUT})`}>
             <SparkleIcon size={16} />
           </button>
-          {!panelOpen && (
+          {IS_MAC_DESKTOP && <>
+            <button className="term-btn" aria-pressed={historyOpen} title="History" onClick={() => {
+              setPanelOpen(false); setHistoryOpen(!historyOpen);
+            }}><HistoryIcon size={16} />History</button>
+            <button className="term-btn" aria-pressed={panelOpen} title="Snippets" onClick={() => {
+              setHistoryOpen(false); setPanelOpen(!panelOpen);
+            }}><BoltIcon size={16} />Snippets</button>
+          </>}
+          {!IS_MAC_DESKTOP && !panelOpen && (
             <button className="term-btn" onClick={() => setPanelOpen(true)} title="Snippets">
               <BoltIcon size={16} />
             </button>
@@ -582,8 +630,25 @@ export function TerminalView({
         </div>
       )}
 
+      {historyOpen && <aside className="snippet-panel command-drawer" onKeyDown={e=>{
+        if (e.key === "Escape") { setHistoryOpen(false); termRef.current?.focus(); }
+      }}>
+        <header><strong>History · {commands.length}</strong>
+          <button className="icon-btn" title="Close" onClick={()=>setHistoryOpen(false)}><CloseIcon/></button></header>
+        <input autoFocus type="search" placeholder="Search commands" value={filter} onChange={e=>setFilter(e.target.value)}/>
+        <p className="muted small">This shell · Select to insert without running</p>
+        <div className="snippet-list">
+          {commands.filter(c=>c.toLowerCase().includes(filter.trim().toLowerCase())).map(c=>
+            <button key={c} className="snippet-item" disabled={closed !== undefined} onClick={()=>{
+              if (!visibleCommand(c)) return;
+              typeText(c); setHistoryOpen(false); termRef.current?.focus();
+            }}><code>{c}</code></button>)}
+          {!commands.length && <p className="muted small">No history yet. Some shells save commands on exit.</p>}
+        </div>
+        <button className="secondary" onClick={openHistory}>Manage device history</button>
+      </aside>}
       {panelOpen && (
-        <aside className="snippet-panel">
+        <aside className="snippet-panel" onKeyDown={e=>{ if (IS_MAC_DESKTOP && e.key==="Escape") setPanelOpen(false); }}>
           <header>
             <strong>Snippets · {filtered.length}</strong>
             <button className="icon-btn" onClick={() => setPanelOpen(false)} title="Close">

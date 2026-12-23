@@ -12,7 +12,9 @@ import {
 } from "../api";
 import { LIBRARY_SNIPPETS } from "../snippetLibrary";
 import { AUTO, resolveTheme, type Theme, THEMES } from "../themes";
-import { IS_MOBILE } from "../platform";
+import { useContext } from "react";
+import { MacAppearance, MacContext } from "./MacWorkspace";
+import { IS_MAC_DESKTOP, IS_MOBILE } from "../platform";
 import type { SyncControl } from "../useSync";
 import { Field } from "./DetailsPanel";
 import { SyncSettings } from "./SyncSettings";
@@ -59,6 +61,7 @@ export function SettingsPage({ settings, onSettingsChange, onSnippetsChanged, sy
     setNote({ text: added ? `Added ${added} built-in snippets.` : "All built-in snippets are already in your list." });
   };
 
+  const design = useContext(MacContext);
   return (
     <div className="page">
       <div className="page-head">
@@ -90,8 +93,8 @@ export function SettingsPage({ settings, onSettingsChange, onSnippetsChanged, sy
             {[...THEMES.map((t) => t.id), AUTO].map((id) => (
               <button
                 key={id}
-                className={`theme-card ${settings.theme === id ? "on" : ""}`}
-                onClick={() => update({ theme: id })}
+                className={`theme-card ${settings.theme === id && !design.prefs.custom ? "on" : ""}`}
+                onClick={() => { if (IS_MAC_DESKTOP) design.update({ custom: false }); void update({ theme: id }); }}
               >
                 {id === AUTO ? (
                   <span className="theme-preview split">
@@ -110,6 +113,8 @@ export function SettingsPage({ settings, onSettingsChange, onSnippetsChanged, sy
             ))}
           </div>
         </section>
+
+        {IS_MAC_DESKTOP && <MacAppearance />}
 
         {!IS_MOBILE && (
           <>

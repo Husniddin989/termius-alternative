@@ -40,10 +40,13 @@ import {
   VaultIcon,
 } from "./components/icons";
 import { forgetSessionAuth, useConnector } from "./useConnector";
-import { IS_MOBILE } from "./platform";
+import { IS_MAC_DESKTOP, IS_MOBILE } from "./platform";
 import { useSync } from "./useSync";
 import { networkFailure, retryDelay } from "./recovery";
 import "./App.css";
+import "./Mac.css";
+import { KeyIcon } from "./components/icons";
+import { KeychainPage, MacContext, RailHandle, useMacDesign } from "./components/MacWorkspace";
 
 interface TerminalTab {
   key: string;
@@ -68,6 +71,7 @@ declare global {
 
 const SECTIONS = [
   { key: "hosts", label: "Hosts", icon: HostsIcon },
+  { key: "keychain", label: "Keychain", icon: KeyIcon },
   { key: "forwards", label: "Port Forwarding", icon: ForwardIcon },
   { key: "snippets", label: "Snippets", icon: SnippetIcon },
   { key: "history", label: "History", icon: HistoryIcon },
@@ -94,6 +98,15 @@ export default function App() {
     if (IS_MOBILE) activeTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
   const [section, setSection] = useState<Section>("hosts");
+  const [macGroup, setMacGroup] = useState<string | null>(null);
+  const macGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (IS_MAC_DESKTOP) for (const {group} of hosts) {
+      if (group) counts.set(group, (counts.get(group) ?? 0) + 1);
+    }
+    return [...counts].sort(([a], [b]) => a.localeCompare(b));
+  }, [hosts]);
+  const currentGroup = macGroups.some(([name]) => name === macGroup) ? macGroup : null;
   const [details, setDetails] = useState<Host | null>(null);
   const [sftpRequest, setSftpRequest] = useState<{ host: Host; nonce: number } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -111,7 +124,15 @@ export default function App() {
     theme: storedThemeId(),
   });
   const [theme, setTheme] = useState<Theme>(() => applyTheme(storedThemeId()));
-  const termTheme = useMemo(() => terminalTheme(theme), [theme]);
+  const design = useMacDesign(theme.id === "midnight");
+  const { prefs: { custom }, palette } = design;
+  const termTheme = useMemo(() => {
+    const base = terminalTheme(theme);
+    if (!IS_MAC_DESKTOP || (!custom && theme.id !== "midnight")) return base;
+    const [background, , foreground, cursor] = palette;
+    return { ...base, background, foreground, cursor, cursorAccent: background,
+      selectionBackground: cursor + "55" };
+  }, [theme, custom, palette]);
 
   // Apply the chosen theme; "auto" also follows OS light/dark changes live.
   useEffect(() => {
@@ -327,8 +348,10 @@ export default function App() {
   };
 
   return (
-    <div className="app">
+    <MacContext.Provider value={design}>
+    <div className="app" style={design.style}>
       <nav className="topbar">
+        {IS_MAC_DESKTOP && <strong className="mac-brand"><span><TerminalIcon size={19} /></span>Myterm</strong>}
         {IS_MOBILE && tabs.length === 0 ? (
           <div className="mobile-brand"><TerminalIcon size={23} /> Myterm</div>
         ) : (
@@ -374,6 +397,7 @@ export default function App() {
                 title="New connection"
                 onClick={() => {
                   setSection("hosts");
+                  if (IS_MAC_DESKTOP) { setMacGroup(null); setDetails(null); }
                   setActive(HOME);
                 }}
               >
@@ -385,17 +409,41 @@ export default function App() {
       </nav>
 
       <div className="body">
-        <div className="home" hidden={active !== HOME}>
+        <div className="home" hidden={active !== HOME && (!IS_MAC_DESKTOP || active === SFTP)}>
           <aside className="sidebar">
-            {SECTIONS.filter((s) => !IS_MOBILE || MOBILE_SECTIONS.includes(s.key)).map(({ key, label, icon: Icon }) => (
-              <button key={key} className={`nav-item ${section === key ? "active" : ""}`} onClick={() => setSection(key)}>
+            {IS_MAC_DESKTOP && <h2>Workspace</h2>}
+            {SECTIONS.filter(s => (IS_MAC_DESKTOP ? s.key !== "history" : s.key !== "keychain") && (!IS_MOBILE || MOBILE_SECTIONS.includes(s.key))).map(({ key, label, icon: Icon }) => (
+              <button key={key} className={`nav-item ${section === key && !(key === "hosts" && currentGroup) ? "active" : ""}`}
+                onClick={() => {
+                  if (IS_MAC_DESKTOP && key === "hosts") { setMacGroup(null); setDetails(null); }
+                  if (IS_MAC_DESKTOP) setActive(HOME);
+                  setSection(key);
+                }}>
                 <Icon size={IS_MOBILE ? 21 : 18} />
                 {label}
+                {IS_MAC_DESKTOP && key === "hosts" && <small>{hosts.length}</small>}
               </button>
             ))}
+            {IS_MAC_DESKTOP && macGroups.length > 0 && (
+              <div className="mac-groups">
+                <h2>Groups</h2>
+                <div className="group-scroll">
+                {macGroups.map(([name, count]) => (
+                  <button key={name} title={name} className={`nav-item ${section === "hosts" && name === currentGroup ? "active" : ""}`}
+                    onClick={() => { setDetails(null); setMacGroup(name); setActive(HOME); setSection("hosts"); }}>
+                    <FolderIcon size={18} /><span>{name}</span><small>{count}</small>
+                  </button>
+                ))}
+                </div>
+              </div>
+            )}
+            {IS_MAC_DESKTOP && <RailHandle />}
           </aside>
 
-          <main className="content">
+          <main className="content" hidden={active !== HOME}>
+            {section === "keychain" && <KeychainPage hosts={hosts} edit={h => {
+              setSection("hosts"); setMacGroup(h.group || null); setDetails(h);
+            }} />}
             {loadError && <p className="error banner">{loadError}</p>}
             {notice && (
               <p className="notice banner" onClick={() => setNotice(null)}>
@@ -405,6 +453,7 @@ export default function App() {
             {section === "hosts" && (
               <div className="with-details">
                 <HostsPage
+                  macGroup={currentGroup}
                   hosts={hosts}
                   selectedId={details?.id || null}
                   onSelect={setDetails}
@@ -464,6 +513,7 @@ export default function App() {
           <TerminalView
             key={tab.key}
             session={tab.session}
+            openHistory={() => { setSection("history"); setActive(HOME); }}
             active={active === tab.key}
             snippets={snippets}
             includeOutput={settings.aiIncludeOutput}
@@ -488,5 +538,6 @@ export default function App() {
         />
       )}
     </div>
+    </MacContext.Provider>
   );
 }

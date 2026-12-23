@@ -1,3 +1,4 @@
+import { IS_MAC_DESKTOP } from "../platform";
 import { ServerGlyph, TerminalIcon } from "./icons";
 
 /** Badge colours per distribution id from /etc/os-release. */
@@ -33,7 +34,9 @@ export function OsIcon({ os, size = 40 }: Props) {
   return (
     <span
       className="os-icon"
-      style={{ width: size, height: size, background: color }}
+      style={{ width: size, height: size, background: IS_MAC_DESKTOP
+        ? `color-mix(in srgb, ${color} 13%, var(--surface))` : color,
+        color: IS_MAC_DESKTOP ? `color-mix(in srgb, ${color} 64%, var(--text))` : undefined }}
       title={os === "local" ? "This computer" : (os ?? "Unknown OS — detected on first connect")}
     >
       {os === "local" ? (

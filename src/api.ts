@@ -218,7 +218,7 @@ export const syncApi = {
   status: () => invoke<SyncStatus>("sync_status"),
   setup: (token: string, passphrase: string) => invoke<SyncReport>("sync_setup", { token, passphrase }),
   /** Returns null when sync is off on this device. */
-  now: () => invoke<SyncReport | null>("sync_now"),
+  now: (requestAccess: boolean) => invoke<SyncReport | null>("sync_now", { requestAccess }),
   disable: () => invoke<void>("sync_disable"),
 };
 
@@ -368,6 +368,10 @@ export class SshSession {
     const path = dir === "~" ? home : dir.startsWith("~/") ? `${home}/${dir.slice(2)}` : dir;
     const entries = await localApi.list(path);
     return entries.map((e) => (e.isDir ? `${e.name}/` : e.name));
+  }
+
+  scrollback(): Promise<string> {
+    return invoke<string>("ssh_scrollback", { id: this.id });
   }
 
   /** The user's shell history on that machine, oldest first. */

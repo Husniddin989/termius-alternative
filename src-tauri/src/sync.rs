@@ -321,17 +321,15 @@ pub trait SecretStore: Sync {
 }
 
 /// The real store: the OS keychain (or the private file on Android).
-pub struct Keychain;
-
-impl SecretStore for Keychain {
+impl SecretStore for secrets::SyncAccess {
     fn get(&self, account: &str) -> anyhow::Result<Option<String>> {
-        secrets::get(account).map_err(|e| e.context("Keychain read failed"))
+        self.read(account, "a saved host password")
     }
     fn set(&self, account: &str, secret: &str) -> anyhow::Result<()> {
-        secrets::set(account, secret).map_err(|e| e.context("Keychain write failed"))
+        self.write(account, secret)
     }
     fn delete(&self, account: &str) -> anyhow::Result<()> {
-        secrets::delete(account).map_err(|e| e.context("Keychain deletion failed"))
+        self.remove(account)
     }
 }
 

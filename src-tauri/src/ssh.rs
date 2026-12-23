@@ -29,7 +29,17 @@ enum Command {
 }
 
 type Sessions = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Command>>>>;
-type Connections = Arc<Mutex<HashMap<String, Arc<Connection>>>>;
+#[derive(Clone)]
+struct ShellConnection {
+    conn: Arc<Connection>,
+    resume_id: Option<String>,
+}
+type Connections = Arc<Mutex<HashMap<String, ShellConnection>>>;
+
+fn capture_command(id: &str) -> anyhow::Result<String> {
+    let uuid = uuid::Uuid::parse_str(id)?;
+    Ok(format!("tmux capture-pane -p -S -10000 -t =myterm-{uuid}:"))
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -85,7 +95,7 @@ impl SessionManager {
         };
         let (tx, mut rx) = mpsc::unbounded_channel::<Command>();
         self.sessions.lock().await.insert(id.clone(), tx);
-        self.connections.lock().await.insert(id.clone(), conn.clone());
+        self.connections.lock().await.insert(id.clone(), ShellConnection { conn: conn.clone(), resume_id: resume_id.clone() });
 
         let sessions = self.sessions.clone();
         let connections = self.connections.clone();
@@ -149,6 +159,21 @@ impl SessionManager {
     }
 
     async fn connection(&self, id: &str) -> anyhow::Result<Arc<Connection>> {
+        Ok(self.shell(id).await?.conn)
+    }
+
+    // Read only the active pane belonging to this connection. No input is
+    // injected into the user's shell, and the snapshot is never persisted.
+    pub async fn scrollback(&self, id: &str) -> anyhow::Result<String> {
+        let shell = self.shell(id).await?;
+        let name = shell.resume_id.as_deref().ok_or_else(|| anyhow::anyhow!("Not a tmux session"))?;
+        let out = shell.conn.exec(&capture_command(name)?, std::time::Duration::from_secs(5), 4194304)
+            .await.filter(|s| !s.trim().is_empty() && s.len() < 4194304)
+            .ok_or_else(|| anyhow::anyhow!("No tmux output available"))?;
+        Ok(out)
+    }
+
+    async fn shell(&self, id: &str) -> anyhow::Result<ShellConnection> {
         self.connections
             .lock()
             .await
@@ -198,6 +223,8 @@ mod tests {
         assert_eq!(tmux_command(&id, false).unwrap(), format!("exec tmux new-session -s myterm-{id}"));
         assert_eq!(tmux_command(&id, true).unwrap(), format!("exec tmux attach-session -d -t =myterm-{id}"));
         assert!(tmux_command("not a session", true).is_err());
+        assert!(capture_command("not a session").is_err());
+        assert_eq!(capture_command(&id).unwrap(), format!("tmux capture-pane -p -S -10000 -t =myterm-{id}:"));
     }
 
     // Loopback only. Simulates a remote session manager without running shell commands.
@@ -226,7 +253,11 @@ mod tests {
                     self.0.send(cmd.into_owned()).unwrap();
                 } else {
                     session.channel_success(ch)?;
-                    session.data(ch, b"linux".to_vec())?;
+                    let response = if cmd.starts_with("tmux capture-pane ") {
+                        self.0.send(cmd.into_owned()).unwrap();
+                        "saved pane output"
+                    } else { "linux" };
+                    session.data(ch, response.as_bytes().to_vec())?;
                     session.eof(ch)?;
                     session.close(ch)?;
                 }
@@ -265,6 +296,8 @@ mod tests {
             let first = manager.open(req.clone(), &ctx, (80, 24), events, true, None).await.unwrap();
             let name = first.resume_id.unwrap();
             assert!(rx.recv().await.unwrap().ends_with(&tmux_command(&name, false).unwrap()));
+            assert_eq!(manager.scrollback(&first.id).await.unwrap(), "saved pane output");
+            assert_eq!(rx.recv().await.unwrap(), capture_command(&name).unwrap());
             drops.recv().await.unwrap().shutdown(std::net::Shutdown::Both).unwrap();
             while !output.lock().unwrap().contains("closed") {
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -274,6 +307,8 @@ mod tests {
             let next = manager.open(req, &ctx, (80, 24), collecting_channel().0, true, Some(name.clone())).await.unwrap();
             assert_ne!(next.id, first.id);
             assert!(rx.recv().await.unwrap().ends_with(&tmux_command(&name, true).unwrap()));
+            assert_eq!(manager.scrollback(&next.id).await.unwrap(), "saved pane output");
+            assert_eq!(rx.recv().await.unwrap(), capture_command(&name).unwrap());
             manager.close(&next.id).await;
             task.await.unwrap();
         }).await.unwrap();

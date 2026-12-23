@@ -13,7 +13,7 @@ export interface SyncControl {
   status: SyncStatus | null;
   syncing: boolean;
   /** Runs a round now; resolves to an error message, or null on success. */
-  syncNow: () => Promise<string | null>;
+  syncNow: (requestAccess?: boolean) => Promise<string | null>;
   /** Connects this device to the vault and runs the first round. */
   setup: (token: string, passphrase: string) => Promise<SyncReport>;
   disable: () => Promise<void>;
@@ -37,7 +37,7 @@ export function useSync(onRemoteChange: () => void): SyncControl {
     setStatus(await syncApi.status().catch(() => null));
   }, []);
 
-  const syncNow = useCallback((): Promise<string | null> => {
+  const syncNow = useCallback((requestAccess = false): Promise<string | null> => {
     // An edit made during a round needs one more round afterwards.
     if (running.current) {
       again.current = true;
@@ -50,7 +50,8 @@ export function useSync(onRemoteChange: () => void): SyncControl {
         do {
           again.current = false;
           lastRun.current = Date.now();
-          const report = await syncApi.now();
+          const report = await syncApi.now(requestAccess);
+          requestAccess = false;
           if (report?.changed) onChange.current();
         } while (again.current);
       } catch (e) {

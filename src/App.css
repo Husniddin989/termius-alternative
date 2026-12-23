@@ -23,19 +23,41 @@
   --violet-soft: rgba(167, 139, 250, 0.14);
   --backdrop: rgba(5, 7, 10, 0.6);
   --shadow: rgba(0, 0, 0, 0.45);
-  --card-border: transparent;
-  --radius: 10px;
+  --card-border: rgba(255, 255, 255, 0.06);
+  --radius: 9px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
   /* Overridden at runtime by the selected theme (see src/themes.ts). */
   color-scheme: dark;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  font-size: 14px;
+  font-size: 13.5px;
+  line-height: 1.45;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 * {
   box-sizing: border-box;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text) 26%, transparent);
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 
 html,
@@ -70,14 +92,19 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 14px;
+  padding: 7px 13px;
   font: inherit;
   font-weight: 500;
+  letter-spacing: -0.005em;
   color: var(--text);
   background: transparent;
   border: none;
-  border-radius: 8px;
+  border-radius: 7px;
   cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 100ms var(--ease);
+}
+button:active:not(:disabled) {
+  transform: scale(0.985);
 }
 button:disabled {
   opacity: 0.45;
@@ -86,15 +113,20 @@ button:disabled {
 button.primary {
   color: var(--accent-ink);
   background: var(--accent);
+  font-weight: 550;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.24);
 }
 button.primary:not(:disabled):hover {
   background: var(--accent-strong);
 }
 button.secondary {
-  background: var(--surface-3);
+  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 button.secondary:hover {
-  background: var(--surface-4);
+  background: var(--surface-3);
+  border-color: color-mix(in srgb, var(--text) 16%, transparent);
 }
 button.wide {
   flex: 1;
@@ -130,18 +162,20 @@ input,
 select,
 textarea {
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 10px;
   font: inherit;
   color: var(--text);
   background: var(--input);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   outline: none;
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background 140ms var(--ease);
 }
 input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 input::placeholder,
 textarea::placeholder {
@@ -346,20 +380,26 @@ input::-webkit-inner-spin-button {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 44px;
-  padding: 0 6px 0 14px;
+  height: 42px;
+  padding: 0 6px 0 13px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 9px;
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background 140ms var(--ease);
 }
 .omnibar:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .omnibar input {
   height: 100%;
   padding: 0;
   background: transparent;
   border: none;
+  box-shadow: none;
+}
+.omnibar input:focus {
+  box-shadow: none;
 }
 .omnibar-connect {
   padding: 6px 12px;
@@ -414,16 +454,18 @@ input::-webkit-inner-spin-button {
   min-width: 0;
   padding: 12px;
   background: var(--surface-2);
-  border: 1px solid var(--card-border);
-  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 10px;
   cursor: pointer;
   user-select: none;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
 }
 .cards.list .card {
   padding: 8px 12px;
 }
 .card:hover {
   background: var(--surface-3);
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
 }
 .card.selected {
   border-color: var(--accent);
@@ -542,9 +584,10 @@ input::-webkit-inner-spin-button {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px;
+  padding: 13px;
   background: var(--surface-2);
-  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 10px;
 }
 .details-section h3 {
   font-size: 11px;
@@ -661,12 +704,14 @@ input::-webkit-inner-spin-button {
   z-index: 50;
   display: flex;
   flex-direction: column;
-  min-width: 180px;
+  min-width: 184px;
   padding: 5px;
-  background: var(--surface-3);
-  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: 10px;
-  box-shadow: 0 12px 30px var(--shadow);
+  box-shadow: 0 14px 36px var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .context-menu.anchored {
   position: absolute;
@@ -961,17 +1006,19 @@ input::-webkit-inner-spin-button {
   display: grid;
   place-items: center;
   background: var(--backdrop);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 .modal {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  width: min(420px, calc(100vw - 32px));
-  padding: 22px;
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px 22px;
   background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: 0 20px 50px var(--shadow);
+  border: 1px solid color-mix(in srgb, var(--text) 11%, transparent);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .modal h2 {
   font-size: 17px;
@@ -1218,7 +1265,8 @@ input::-webkit-inner-spin-button {
   gap: 14px;
   padding: 18px;
   background: var(--surface-2);
-  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 10px;
 }
 .settings-card h2 {
   font-size: 15px;

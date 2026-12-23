@@ -55,6 +55,8 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
   };
 
   if (status?.enabled) {
+    const needsAccess = /Macintosh/i.test(navigator.userAgent) &&
+      /Keychain access (required|failed) for/i.test(status.lastError ?? "");
     return (
       <section className="settings-card">
         <h2>Sync</h2>
@@ -76,7 +78,11 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
                 : "Not synced yet"}
         </div>
         {pauseForAccess(status.lastError) && !syncing && (
-          <p className="muted small">Automatic sync is paused. Press Sync now when you are ready to grant access.</p>
+          <p className="muted small">
+            Automatic sync is paused. {needsAccess
+              ? "Request access for one item at a time. macOS may ask separately for your GitHub token and sync password."
+              : "Press Sync now to retry."}
+          </p>
         )}
         {error && !status.lastError && <p className="error small">{error}</p>}
         <div className="setting-row">
@@ -86,7 +92,15 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
           }}>
             <RefreshIcon size={15} /> Sync now
           </button>
-          <button className="secondary" onClick={disable}>
+          {needsAccess && (
+            <button className="secondary" disabled={syncing} onClick={async () => {
+              setError(null);
+              setError(await sync.syncNow(true));
+            }}>
+              Request Keychain access
+            </button>
+          )}
+          <button className="secondary" disabled={syncing} onClick={disable}>
             Turn off
           </button>
         </div>

@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Host } from "../api";
 import { useContextMenu } from "./ContextMenu";
 import { OsIcon } from "./OsIcon";
-import { ChevronLeft, CloseIcon, DownloadIcon, EditIcon, GridIcon, GroupIcon, ListIcon, PlusIcon, SearchIcon, TerminalIcon } from "./icons";
-import { IS_MOBILE } from "../platform";
+import { KeyIcon, LockIcon, UserIcon, ChevronLeft, CloseIcon, DownloadIcon, EditIcon, GridIcon, GroupIcon, ListIcon, PlusIcon, SearchIcon, TerminalIcon } from "./icons";
+import { IS_MAC_DESKTOP, IS_MOBILE } from "../platform";
 
 interface Props {
+  macGroup: string | null;
   hosts: Host[];
   selectedId: string | null;
   onSelect: (host: Host) => void;
@@ -59,9 +60,28 @@ export function HostsPage(props: Props) {
     onLocalTerminal,
     onImport,
   } = props;
+  // Opening details immediately can move the row before the second click.
+  const pendingEdit = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(pendingEdit.current), [props.macGroup]);
   const [query, setQuery] = useState("");
-  const [group, setGroup] = useState<string | null>(null);
-  const [layout, setLayout] = useState<"grid" | "list">(IS_MOBILE ? "list" : "grid");
+  const [folder, setGroup] = useState<string | null>(null);
+  const group = IS_MAC_DESKTOP ? props.macGroup : folder;
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!IS_MAC_DESKTOP) return;
+    setQuery("");
+    const focusSearch = (e: KeyboardEvent) => {
+      if (e.metaKey && e.key.toLowerCase() === "f" && search.current?.getClientRects().length &&
+          !document.querySelector(".modal-backdrop, .details")) {
+        e.preventDefault();
+        search.current.focus();
+        search.current.select();
+      }
+    };
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, [props.macGroup]);
+  const [layout, setLayout] = useState<"grid" | "list">(IS_MOBILE || IS_MAC_DESKTOP ? "list" : "grid");
   const menu = useContextMenu();
   const quick = parseQuickConnect(query);
 
@@ -73,6 +93,10 @@ export function HostsPage(props: Props) {
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
+    if (IS_MAC_DESKTOP) {
+      return hosts.filter(h => (!group || group === h.group) &&
+        (!q || [h.label, h.host, h.username, h.group, h.os].some(v => v?.toLowerCase().includes(q))));
+    }
     if (q) {
       return hosts.filter((h) =>
         [h.label, h.host, h.username, h.group ?? ""].some((v) => v.toLowerCase().includes(q)),
@@ -82,7 +106,7 @@ export function HostsPage(props: Props) {
   }, [hosts, query, group]);
 
   const sorted = [...visible].sort((a, b) => a.label.localeCompare(b.label));
-  const showGroups = !query.trim() && !group && groups.length > 0;
+  const showGroups = !IS_MAC_DESKTOP && !query.trim() && !group && groups.length > 0;
 
   const hostMenu = (e: React.MouseEvent, h: Host) =>
     menu.open(e, [
@@ -94,7 +118,16 @@ export function HostsPage(props: Props) {
     ]);
 
   return (
-    <div className="page">
+    <div className="page hosts-page">
+      {IS_MAC_DESKTOP && (
+        <header className="mac-host-header">
+          <h1 title={group ?? "All hosts"}>{group ?? "All hosts"}</h1>
+          <button className="secondary" title="Import hosts" onClick={onImport}>
+            <DownloadIcon size={16} /><span>Import</span>
+          </button>
+          <button className="primary" onClick={() => onNew(group)}><PlusIcon size={16} />New host</button>
+        </header>
+      )}
       <form
         className="omnibar"
         onSubmit={(e) => {
@@ -105,6 +138,7 @@ export function HostsPage(props: Props) {
       >
         <SearchIcon size={16} className="muted" />
         <input
+          ref={search}
           placeholder={IS_MOBILE ? "Search or enter user@host" : "Search hosts, or type user@host to connect"}
           aria-label="Search hosts or connect"
           autoCapitalize="none"
@@ -113,7 +147,8 @@ export function HostsPage(props: Props) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        {IS_MOBILE && query && (
+        {IS_MAC_DESKTOP && !query && <kbd>⌘ F</kbd>}
+        {(IS_MOBILE || IS_MAC_DESKTOP) && query && (
           <button type="button" className="icon-btn" aria-label="Clear search" onClick={() => setQuery("")}>
             <CloseIcon size={18} />
           </button>
@@ -126,19 +161,23 @@ export function HostsPage(props: Props) {
       </form>
 
       <div className="toolbar host-tools">
-        <button className="toolbar-btn" onClick={() => onNew(group)}>
-          <PlusIcon size={16} /> New host
-        </button>
-        {onLocalTerminal && (
-          <button className="toolbar-btn" onClick={onLocalTerminal}>
-            <TerminalIcon size={16} /> Local terminal
+        {IS_MAC_DESKTOP ? (
+          <strong className="mac-count">{sorted.length} {sorted.length === 1 ? "host" : "hosts"}</strong>
+        ) : <>
+          <button className="toolbar-btn" onClick={() => onNew(group)}>
+            <PlusIcon size={16} /> New host
           </button>
-        )}
-        {onImport && (
-          <button className="toolbar-btn" onClick={onImport}>
-            <DownloadIcon size={16} /> Import
-          </button>
-        )}
+          {onLocalTerminal && (
+            <button className="toolbar-btn" onClick={onLocalTerminal}>
+              <TerminalIcon size={16} /> Local terminal
+            </button>
+          )}
+          {onImport && (
+            <button className="toolbar-btn" onClick={onImport}>
+              <DownloadIcon size={16} /> Import
+            </button>
+          )}
+        </>}
         <div className="spacer" />
         <button className={`icon-btn ${layout === "grid" ? "on" : ""}`} onClick={() => setLayout("grid")} title="Grid">
           <GridIcon size={17} />
@@ -149,7 +188,7 @@ export function HostsPage(props: Props) {
       </div>
 
       <div className="page-scroll">
-        {group && !query.trim() && (
+        {!IS_MAC_DESKTOP && group && !query.trim() && (
           <div className="crumbs">
             <button className="link" onClick={() => setGroup(null)}>
               <ChevronLeft size={16} /> Hosts
@@ -180,7 +219,7 @@ export function HostsPage(props: Props) {
           </>
         )}
 
-        {(sorted.length > 0 || !showGroups) && <h2 className="section-title">Hosts</h2>}
+        {!IS_MAC_DESKTOP && (sorted.length > 0 || !showGroups) && <h2 className="section-title">Hosts</h2>}
         {hosts.length === 0 && (
           <div className="empty-state">
             {IS_MOBILE && <TerminalIcon size={32} />}
@@ -200,14 +239,27 @@ export function HostsPage(props: Props) {
         {hosts.length > 0 && sorted.length === 0 && (
           <p className="muted">{query ? "No hosts match your search." : "No hosts in this group."}</p>
         )}
-        <div className={`cards ${layout}`}>
+        <div className={`cards host-cards ${layout}`}>
+          {IS_MAC_DESKTOP && layout === "list" && sorted.length > 0 && (
+            <div className="mac-columns" aria-hidden="true">
+              <span>Server</span><span className="mac-folder">Group</span><span className="mac-auth">Authentication</span><span />
+            </div>
+          )}
           {sorted.map((h) => (
             <div
               key={h.id}
               className={`card ${selectedId === h.id ? "selected" : ""}`}
               // Phones: tap connects, long-press or ✎ edits. Desktop: click edits, double-click connects.
-              onClick={() => (IS_MOBILE ? onConnect(h) : onSelect(h))}
-              onDoubleClick={() => !IS_MOBILE && onConnect(h)}
+              onClick={e => {
+                if (IS_MOBILE) return onConnect(h);
+                if (!IS_MAC_DESKTOP) return onSelect(h);
+                window.clearTimeout(pendingEdit.current);
+                if (e.detail === 1) pendingEdit.current = window.setTimeout(() => onSelect(h), 280);
+              }}
+              onDoubleClick={() => {
+                window.clearTimeout(pendingEdit.current);
+                if (!IS_MOBILE) onConnect(h);
+              }}
               onContextMenu={(e) => hostMenu(e, h)}
               title={IS_MOBILE ? undefined : "Double-click to connect"}
             >
@@ -220,6 +272,23 @@ export function HostsPage(props: Props) {
                   {h.jumpHostId && ` · via ${hosts.find((j) => j.id === h.jumpHostId)?.label ?? "?"}`}
                 </span>
               </div>
+              {IS_MAC_DESKTOP && (
+                <>
+                  <span className="mac-folder" title={h.group ?? "Ungrouped"}>{h.group || "—"}</span>
+                  <span className="mac-auth">
+                    {h.authMethod === "key" ? <KeyIcon size={15} /> : h.authMethod === "agent" ? <UserIcon size={15} /> : <LockIcon size={15} />}
+                    {h.authMethod === "key" ? "SSH key" : h.authMethod === "agent" ? "Agent" : "Password"}
+                  </span>
+                  <span className="mac-actions" onDoubleClick={e => e.stopPropagation()}>
+                    <button className="icon-btn" aria-label={`Edit ${h.label}`} title="Edit host"
+                      onClick={e => { e.stopPropagation(); onSelect(h); }}><EditIcon size={16} /></button>
+                    <button className="mac-connect" aria-label={`Connect to ${h.label}`} title="Connect"
+                      onClick={e => { e.stopPropagation(); if (e.detail < 2) onConnect(h); }}>
+                      <TerminalIcon size={16} /><span>Connect</span>
+                    </button>
+                  </span>
+                </>
+              )}
               {IS_MOBILE && (
                 <button
                   className="icon-btn card-edit"

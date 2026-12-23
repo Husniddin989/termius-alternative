@@ -249,6 +249,7 @@ export function applyTheme(id: string): Theme {
   const root = document.documentElement;
   for (const [name, value] of Object.entries(theme.vars)) root.style.setProperty(name, value);
   root.style.colorScheme = theme.dark ? "dark" : "light";
+  if (root.classList.contains("mac")) root.dataset.appearance = theme.dark ? "dark" : "light";
   try {
     localStorage.setItem(STORAGE_KEY, id);
   } catch {

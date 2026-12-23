@@ -257,11 +257,17 @@ async fn sync_setup(state: State<'_, AppState>, token: String, passphrase: Strin
     let allow_create = gist_id.is_none();
     meta.gist_id = gist_id;
     sync::save_meta(&state.data_dir, &meta).map_err(err)?;
-    run_sync(&state, &gh, &passphrase, allow_create).await
+    run_sync(&state, &gh, &passphrase, allow_create, &secrets::SyncAccess::new(false)).await
 }
 
-async fn run_sync(state: &AppState, gh: &sync::GitHub<'_>, passphrase: &str, allow_create: bool) -> CmdResult<sync::SyncReport> {
-    match sync::sync(&state.data_dir, &sync::Keychain, gh, passphrase, allow_create).await {
+async fn run_sync(
+    state: &AppState,
+    gh: &sync::GitHub<'_>,
+    passphrase: &str,
+    allow_create: bool,
+    access: &secrets::SyncAccess,
+) -> CmdResult<sync::SyncReport> {
+    match sync::sync(&state.data_dir, access, gh, passphrase, allow_create).await {
         Ok(report) => Ok(report),
         Err(e) => {
             let message = err(e);
@@ -276,18 +282,18 @@ async fn run_sync(state: &AppState, gh: &sync::GitHub<'_>, passphrase: &str, all
 
 /// One sync round. Returns None when sync is not set up on this device.
 #[tauri::command]
-async fn sync_now(state: State<'_, AppState>) -> CmdResult<Option<sync::SyncReport>> {
+async fn sync_now(state: State<'_, AppState>, request_access: Option<bool>) -> CmdResult<Option<sync::SyncReport>> {
     let _guard = state.sync_lock.lock().await;
     if sync::load_meta(&state.data_dir).map_err(err)?.login.is_none() {
         return Ok(None);
     }
-    let credential = |account| {
-        secrets::get(account)
-            .map_err(|_| "Keychain access failed. Check access and press Sync now.".to_string())?
+    let access = secrets::SyncAccess::new(request_access.unwrap_or(false));
+    let credential = |account, label| {
+        access.read(account, label).map_err(err)?
             .ok_or_else(|| "Missing sync credentials. Turn sync off and set it up again.".to_string())
     };
-    let credentials = credential(sync::TOKEN_ACCOUNT)
-        .and_then(|token| credential(sync::PASSPHRASE_ACCOUNT).map(|pass| (token, pass)));
+    let credentials = credential(sync::TOKEN_ACCOUNT, "the GitHub token")
+        .and_then(|token| credential(sync::PASSPHRASE_ACCOUNT, "the sync password").map(|pass| (token, pass)));
     let (token, passphrase) = credentials.inspect_err(|message| {
         if let Ok(mut meta) = sync::load_meta(&state.data_dir) {
             meta.last_error = Some(message.clone());
@@ -295,7 +301,7 @@ async fn sync_now(state: State<'_, AppState>) -> CmdResult<Option<sync::SyncRepo
         }
     })?;
     let gh = sync::GitHub { http: &state.http, api: sync::GITHUB_API, token: &token };
-    run_sync(&state, &gh, &passphrase, false).await.map(Some)
+    run_sync(&state, &gh, &passphrase, false, &access).await.map(Some)
 }
 
 /// Turns sync off on this device. Local data and the gist are kept.
@@ -474,6 +480,11 @@ fn import_hosts(state: State<'_, AppState>, hosts: Vec<import::ImportedHost>) ->
 #[tauri::command]
 async fn ssh_list_dir(state: State<'_, AppState>, id: String, dir: String) -> CmdResult<Vec<String>> {
     state.sessions.list_dir(&id, &dir).await.map_err(err)
+}
+
+#[tauri::command]
+async fn ssh_scrollback(state: State<'_, AppState>, id: String) -> CmdResult<String> {
+    state.sessions.scrollback(&id).await.map_err(err)
 }
 
 #[tauri::command]
@@ -709,6 +720,7 @@ pub fn run() {
             import_preview,
             import_hosts,
             ssh_history,
+            ssh_scrollback,
             local_history,
             ssh_resize,
             ssh_close,
