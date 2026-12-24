@@ -3,15 +3,15 @@
 const RELEASES = "https://github.com/Husniddin989/termius-alternative/releases/latest/download/";
 
 const UZ = {
-  sourceBadge: "0.1.4 · Manba kodi ↗",
+  sourceBadge: "0.1.10 · Manba kodi ↗",
   snipTitle: "21 toifada 200 ta tayyor buyruq",
   snipIntro: "Terminalda ⚡ tugmasini bosing. Buyruqni nomi yoki toifasi bo‘yicha toping. Android’da uni tanlab, Enter bosishdan oldin tekshiring.",
   historyTitle: "Buyruqlar tarixi",
   historyIntro: "Qurilmadagi 500 tagacha takrorlanmagan buyruqni qidiring, nusxalang yoki o‘chiring. Bash yoki Zsh tarixini ko‘rish uchun ochiq terminalni tanlang.",
   importTitle: "SSH kalitini saqlash",
   importIntro: "Host sozlamalarida Key → Import key orqali faylni tanlang yoki yopiq kalit matnini kiriting. Sinxronlash yoqilgan bo‘lsa, kalit ham shifrlangan holda saqlanadi.",
-  resumeTitle: "Terminaldagi ishni davom ettirish",
-  resumeIntro: "Serverda tmux bo‘lsa, yangi tab ochishdan oldin Settings’da doimiy sessiyalarni yoqing. Tarmoq uzilsa, Reconnect orqali avvalgi terminalga qayting.",
+  resumeTitle: "Oddiy terminal yoki uzilmaydigan sessiya",
+  resumeIntro: "Tablarda odatdagi shell ochiladi, scroll va nusxalash ham odatdagidek. Tarmoq uzilganda ham ish to‘xtamasligi kerak bo‘lsa, Settings → SSH sessions → Keep new terminals running on the server sozlamasini yoqing. Buning uchun serverda tmux bo‘lishi kerak.",
   examplesTitle: "Buyruq tanlang",
   examplesInfo: "Vazifani tanlab, buyruqni ko‘ring. Nusxalash buyruqni ishga tushirmaydi.",
 
@@ -44,7 +44,7 @@ const UZ = {
   cap1: "Hostlar va guruhlar; har bir serverning OS'i birinchi ulanishda aniqlanadi.",
   cap2: "O'sha hostlar telefoningizda.",
   downloadTitle: "Yuklab olish",
-  downloadSub: "Yuklab olish havolalari oxirgi ommaviy relizga olib boradi. 0.1.4 imkoniyatlari uchun ilovani manba kodidan yig‘ing.",
+  downloadSub: "Yuklab olish havolalari oxirgi ommaviy relizga olib boradi. 0.1.10 imkoniyatlari uchun ilovani manba kodidan yig‘ing.",
   dl: "Yuklab olish",
   howInstall: "Qanday o'rnatiladi",
   macMeta: "Apple Silicon va Intel · macOS 11+",
@@ -75,7 +75,7 @@ const UZ = {
   q1: "Haqiqatan bepulmi?",
   a1: "Ha. GitHub akkaunti faqat sinxronlash uchun kerak. Dastur kodi GitHub’da ochiq.",
   q2: "Parollarim qayerda saqlanadi?",
-  a2: "Tizim keychain'ida (macOS Keychain, Windows Credential Manager, Linux'da Secret Service), Android'da esa ilovaning yopiq xotirasida. Sinxronizatsiya ularni faqat sync parolingiz bilan shifrlab yuklaydi.",
+  a2: "Tizim keychain'ida (macOS Keychain, Windows Credential Manager, Linux'da Secret Service), Android'da esa ilovaning yopiq xotirasida. Sinxronizatsiya ularni faqat sync parolingiz bilan shifrlab yuklaydi. Ilova yangilanganda macOS bir marta ruxsat so'raydi: Always Allow ni tanlang.",
   q3: "Qurilmalarda Gist ID har xil bo‘lsa, nima qilaman?",
   a3: "Ikkala qurilma bir xil GitHub akkauntiga ulanganini tekshiring. Myterm uchun bir nechta Gist bo‘lsa, faqat asosiy Gist tavsifiga quyidagi matnni aynan kiriting. Ikkala qurilmada Sync now tugmasini bosing. Hostlarni tekshirib chiqmaguncha boshqa Gist’larni o‘chirmang.",
   q4: "AI ma'lumotlarimni biror joyga yuboradimi?",
