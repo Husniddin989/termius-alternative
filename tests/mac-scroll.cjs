@@ -10,6 +10,8 @@ page.setDefaultTimeout(4500)
 const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)})
 await page.route('**/*',r=>r.fulfill({path:path.join(process.cwd(),'dist',new URL(r.request().url()).pathname==='/'?'index.html':new URL(r.request().url()).pathname)}))
 await page.addInitScript(tmux=>{
+// Keyword colours are off unless the user turned them on.
+if(!localStorage.getItem('myterm.mac.design.v1'))localStorage.setItem('myterm.mac.design.v1',JSON.stringify({width:248,ui:14,size:14,font:'Menlo',highlight:true,custom:false,palette:['#10151d','#19212d','#e6eef6','#73e2c1'],tones:['#ff7479','#ffce39','#8cdb70','#64afff','#a49bff','#ec79b7']}))
 Object.defineProperty(navigator,'platform',{value:'MacIntel'})
 let channel;window.send=text=>channel.onmessage({event:'data',data:[...new TextEncoder().encode(text)]})
 window.writes=[]
@@ -67,6 +69,19 @@ await page.locator('.term-buttons [title=Snippets]').click()
 await page.locator('.snippet-panel').waitFor()
 console.log('10k idle wheel stream tab jump drag ok')
 }else{
+// Regression: on tmux startup without mouse reporting, both normal and
+// application cursor modes used to send Up/Down to the shell.
+for (const mode of ['h','l']) {
+  await page.evaluate(mode=>send('\x1b[?1049h\x1b[?1'+mode+'Waiting for mouse'),mode)
+  await page.waitForTimeout(150)
+  await page.mouse.move(380,390)
+  for (const delta of [-120, 120, -4, -6, -9, 14, 6]) await page.mouse.wheel(0,delta)
+  await page.waitForTimeout(150)
+  assert.deepEqual(await page.evaluate(()=>writes),[])
+}
+await page.keyboard.press('ArrowUp')
+await page.waitForFunction(()=>writes.length===1)
+assert.deepEqual(await page.evaluate(()=>writes.splice(0)),['\x1b[A'])
 // Simulate tmux alternate screen with mouse reporting and SGR coordinates.
 await page.evaluate(()=>send('\x1b[?1049h\x1b[?1002h\x1b[?1006hHello tmux 127.0.0.1'))
 await page.waitForTimeout(300)
@@ -78,6 +93,14 @@ assert.equal(await page.locator('.tmux-snapshot,.scroll-live').count(),0)
 assert((await screen.textContent()).includes('Hello tmux'))
 assert(await screen.locator('span').evaluateAll(ns=>ns.some(n=>getComputedStyle(n).color==='rgb(236, 121, 183)')))
 assert((await page.evaluate(()=>writes)).every(w=>/^\x1b\[<\d+;\d+;\d+[mM]$/.test(w)))
+// Option-drag still selects text while tmux owns the mouse.
+const box=await page.locator('.xterm-screen').boundingBox()
+await page.evaluate(()=>send('\x1b[H\x1b[2Jcopy me'))
+await page.waitForTimeout(200)
+await page.keyboard.down('Alt')
+await page.mouse.move(box.x+2,box.y+8);await page.mouse.down();await page.mouse.move(box.x+200,box.y+8,{steps:5});await page.mouse.up()
+await page.keyboard.up('Alt')
+assert.equal((await page.evaluate(()=>{const d=new DataTransfer();document.querySelector('.xterm-helper-textarea').dispatchEvent(new ClipboardEvent('copy',{clipboardData:d,bubbles:true,cancelable:true}));return d.getData('text/plain')})).trim(),'copy me')
 console.log('tmux native wheel up/down, single terminal OK')
 }
 assert.deepEqual(errors,[]);await page.close()

@@ -76,12 +76,13 @@ export function SettingsPage({ settings, onSettingsChange, onSnippetsChanged, sy
           <h2>SSH sessions</h2>
           <label className="setting-row">
             Keep new terminals running on the server (tmux)
-            <input type="checkbox" checked={settings.persistentSsh}
-              onChange={(e) => void update({ persistentSsh: e.target.checked })} />
+            <input type="checkbox" checked={settings.tmuxSessions}
+              onChange={(e) => void update({ tmuxSessions: e.target.checked })} />
           </label>
           <p className="muted small">
-            Requires tmux on the remote server. Reconnect in the same tab to resume.
-            Closing a tab leaves its shell running. Type exit to end it.
+            Off: a plain terminal. On: terminals open inside tmux, which must be installed on the
+            server. Scrolling and the status line then belong to tmux, and closing a tab leaves its
+            shell running until you type exit.{IS_MAC_DESKTOP && " Hold ⌥ Option to select text."}
           </p>
         </section>
 

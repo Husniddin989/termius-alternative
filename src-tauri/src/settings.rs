@@ -22,7 +22,9 @@ pub struct Settings {
     /// library snippets doesn't bring them back on the next start).
     pub library_seeded: bool,
     pub library_version: u32,
-    pub persistent_ssh: bool,
+    /// Run new SSH terminals inside tmux. Off: a plain shell. (0.1.9 and older
+    /// saved this as `persistentSsh`; that value is deliberately not carried over.)
+    pub tmux_sessions: bool,
     /// Colour theme id (see src/themes.ts), or "auto" to follow the OS.
     pub theme: String,
 }
@@ -37,7 +39,7 @@ impl Default for Settings {
             ai_include_output: false,
             library_seeded: false,
             library_version: 0,
-            persistent_ssh: false,
+            tmux_sessions: false,
             theme: "midnight".into(),
         }
     }
@@ -66,6 +68,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn terminals_go_back_to_a_plain_shell() {
+        let s: Settings = serde_json::from_str(r#"{"persistentSsh": true, "theme": "daylight"}"#).unwrap();
+        assert!(!s.tmux_sessions);
+        assert_eq!(s.theme, "daylight");
+    }
+
+    #[test]
     fn missing_fields_fall_back_to_defaults() {
         let s: Settings = serde_json::from_str(r#"{"aiIncludeOutput": true}"#).unwrap();
         assert_eq!(s.ai_model, DEFAULT_AI_MODEL);
@@ -73,7 +82,7 @@ mod tests {
         assert!(s.ai_include_output);
         assert!(!s.library_seeded);
         assert_eq!(s.library_version, 0);
-        assert!(!s.persistent_ssh);
+        assert!(!s.tmux_sessions);
         assert_eq!(s.theme, "midnight");
     }
 }

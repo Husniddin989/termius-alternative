@@ -46,8 +46,10 @@ fn tmux_command(id: &str, resume: bool) -> anyhow::Result<String> {
     let verb = if resume { "attach-session -d -t =" } else { "new-session -s " };
     // Enable native wheel handling only for this Myterm session. No global
     // options, key bindings or server configuration files are changed.
+    // set-option takes a session-or-pane target. tmux 3.5a fails to apply
+    // mouse with the leading '=' used for attach-session's exact match.
     let mouse = if cfg!(target_os = "macos") {
-        format!(r" \; set-option -t =myterm-{uuid} mouse on")
+        format!(r" \; set-option -t myterm-{uuid} mouse on")
     } else {
         String::new()
     };
@@ -203,7 +205,7 @@ mod tests {
     fn reconnect_attaches_to_only_the_original_session() {
         let id = uuid::Uuid::new_v4().to_string();
         let suffix = if cfg!(target_os = "macos") {
-            format!(r" \; set-option -t =myterm-{id} mouse on")
+            format!(r" \; set-option -t myterm-{id} mouse on")
         } else {
             String::new()
         };

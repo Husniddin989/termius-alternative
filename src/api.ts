@@ -37,7 +37,7 @@ export interface Settings {
   aiIncludeOutput: boolean;
   librarySeeded: boolean;
   libraryVersion: number;
-  persistentSsh: boolean;
+  tmuxSessions: boolean;
   theme: string;
 }
 

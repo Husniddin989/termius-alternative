@@ -212,7 +212,8 @@ export function TerminalView({
   useEffect(() => {
     const term = new Terminal({
       cursorBlink: true,
-      ...(IS_MAC_DESKTOP ? { scrollback: 10000 } : {}),
+      // Option-drag selects text while a remote program (vim, htop, tmux) uses the mouse.
+      ...(IS_MAC_DESKTOP ? { scrollback: 10000, macOptionClickForcesSelection: true } : {}),
       fontFamily: '"JetBrains Mono", "SF Mono", Menlo, "Cascadia Code", Consolas, monospace',
       fontSize: IS_MOBILE ? 13 : 14,
       lineHeight: 1.15,
@@ -226,6 +227,19 @@ export function TerminalView({
     fit.fit();
     fitRef.current = fit;
     termRef.current = term;
+
+    if (IS_MAC_DESKTOP) {
+      // xterm converts wheel gestures to cursor keys in an alternate screen
+      // without mouse reports. Never let a gesture recall a shell command
+      // while tmux is starting, reconnecting or changing its mouse mode.
+      term.attachCustomWheelEventHandler(event => {
+        if (!sessionRef.current.resumeId || term.buffer.active.type !== "alternate") return true;
+        const mode = term.modes.mouseTrackingMode;
+        if (mode !== "none" && mode !== "x10") return true;
+        event.preventDefault();
+        return false;
+      });
+    }
 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
@@ -473,9 +487,9 @@ export function TerminalView({
   }, [prefs.size, prefs.font, active]);
 
   useEffect(() => {
-    if (IS_MAC_DESKTOP && active && prefs.enabled && termRef.current)
+    if (IS_MAC_DESKTOP && active && prefs.highlight && termRef.current)
       return colorOutput(termRef.current, prefs.tones, !!session.resumeId);
-  }, [prefs.tones, prefs.enabled, active, termTheme, session.resumeId]);
+  }, [prefs.tones, prefs.highlight, active, termTheme, session.resumeId]);
 
   useEffect(() => {
     if (!historyOpen || !active) return;

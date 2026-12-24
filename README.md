@@ -12,7 +12,7 @@
 - 🖥  **Hostlar** — guruhlar, qidiruv, `user@host` yozib tez ulanish, o'ng panelda tahrirlash, o'ng tugma menyusi
 - 🐧 **OS aniqlash** — birinchi ulanishda server OS'i aniqlanib, ikonka rangi shunga moslanadi
 - 🔐 **Autentifikatsiya** — parol, private key (passphrase bilan) yoki **SSH agent**
-- 🔑 **Keychain** — parol/passphrase'ni OS keychain'da saqlash (macOS Keychain, Windows Credential Manager, Linux Secret Service). Android’da parollar ilovaning yopiq papkasida saqlanadi
+- 🔑 **Keychain** — parol/passphrase'ni OS keychain'da saqlash (macOS Keychain, Windows Credential Manager, Linux Secret Service). macOS’da hammasi Keychain’dagi bitta `termius-alternative / all-secrets-v1` yozuvida turadi, shuning uchun ilova yangilanganda ruxsat bir marta so‘raladi. Android’da parollar ilovaning yopiq papkasida saqlanadi
 - 🧭 **Jump host** (ProxyJump) — boshqa saqlangan host orqali ulanish
 - 🛡  **Host key tekshiruvi** — yangi serverda fingerprint ko'rsatilib tasdiq so'raladi; kalit o'zgarsa ulanish rad etiladi
 - 🗂  **Ko'p tabli terminal** — xterm.js, 256 rang, avtomatik o'lcham; ulanish uzilsa **Reconnect** (yoki Enter) — terminal tarixi saqlanadi
@@ -172,9 +172,10 @@ Tarmoq uzilsa, ilova ochiq va internet mavjud bo‘lganda 1,5 / 3 / 6 / 12 / 24 
 oraliqlar bilan qayta ulanishga urinadi. Oddiy shell qayta ulansa, yangi jarayon boshlanadi.
 Parol yoki server kalitini tasdiqlash kerak bo‘lsa, Reconnect orqali qo‘lda ulang.
 
-Avvalgi shell va jarayonlar kerak bo‘lsa, serverda tmux mavjudligiga ishonch hosil qiling.
-Settings → SSH sessions → Keep new terminals running on the server sozlamasini yoqing
-va yangi tab oching. Bu sozlama o‘sha qurilmadagi barcha yangi SSH terminallariga qo‘llanadi.
+Terminallar odatda oddiy shell sifatida ochiladi. Aloqa uzilganda ham jarayonlar davom etishi kerak bo‘lsa,
+Settings → SSH sessions → Keep new terminals running on the server sozlamasini yoqing va yangi tab oching.
+Buning uchun serverda tmux bo‘lishi kerak. Bu rejimda scroll va pastdagi holat qatori tmux’niki bo‘ladi,
+matnni Option (⌥) bosib turib belgilang.
 Tarmoq qaytgach shu tab avvalgi tmux sessiyasiga ulanadi. Tabni yopish serverdagi
 shell’ni tugatmaydi. Ish tugagach, ayniqsa root bilan ishlaganda, exit orqali chiqing.
 Tab yopilgan bo‘lsa, serverda tmux ls orqali sessiya nomini topish mumkin.

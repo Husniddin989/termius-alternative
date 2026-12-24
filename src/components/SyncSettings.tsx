@@ -80,7 +80,7 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
         {pauseForAccess(status.lastError) && !syncing && (
           <p className="muted small">
             Automatic sync is paused. {needsAccess
-              ? "Request access for one item at a time. macOS may ask separately for your GitHub token and sync password."
+              ? "Press Allow Keychain access, then choose Always Allow when macOS asks."
               : "Press Sync now to retry."}
           </p>
         )}
@@ -97,7 +97,7 @@ export function SyncSettings({ sync, onNote }: { sync: SyncControl; onNote: (tex
               setError(null);
               setError(await sync.syncNow(true));
             }}>
-              Request Keychain access
+              Allow Keychain access
             </button>
           )}
           <button className="secondary" disabled={syncing} onClick={disable}>

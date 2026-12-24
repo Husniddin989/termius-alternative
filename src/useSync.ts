@@ -27,6 +27,8 @@ export interface SyncControl {
 export function useSync(onRemoteChange: () => void): SyncControl {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [syncing, setSyncing] = useState(false);
+  /** Keychain access was refused since the app started; wait for the user. */
+  const [paused, setPaused] = useState(false);
   const running = useRef<Promise<string | null> | null>(null);
   const again = useRef(false);
   const lastRun = useRef(0);
@@ -58,6 +60,7 @@ export function useSync(onRemoteChange: () => void): SyncControl {
         error = String(e);
       } finally {
         await refresh();
+        setPaused(pauseForAccess(error));
         lastRun.current = Date.now();
         running.current = null;
         setSyncing(false);
@@ -84,7 +87,7 @@ export function useSync(onRemoteChange: () => void): SyncControl {
     await refresh();
   }, [refresh]);
 
-  const enabled = !!status?.enabled && !pauseForAccess(status.lastError);
+  const enabled = !!status?.enabled && !paused;
 
   useEffect(() => {
     refresh();

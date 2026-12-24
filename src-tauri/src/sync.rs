@@ -315,39 +315,39 @@ pub fn merge(local: Vault, remote: Vault) -> Vault {
 
 /// Where saved host passwords live on this device.
 pub trait SecretStore: Sync {
+    /// Fails when the secret exists but can't be read without asking the user.
     fn get(&self, account: &str) -> anyhow::Result<Option<String>>;
-    fn set(&self, account: &str, secret: &str) -> anyhow::Result<()>;
-    fn delete(&self, account: &str) -> anyhow::Result<()>;
+    /// Saves (Some) and removes (None) secrets, all in one go.
+    fn update(&self, changes: Vec<(String, Option<String>)>) -> anyhow::Result<()>;
 }
 
 /// The real store: the OS keychain (or the private file on Android).
 impl SecretStore for secrets::SyncAccess {
     fn get(&self, account: &str) -> anyhow::Result<Option<String>> {
-        self.read(account, "a saved host password")
+        self.read(account)
     }
-    fn set(&self, account: &str, secret: &str) -> anyhow::Result<()> {
-        self.write(account, secret)
-    }
-    fn delete(&self, account: &str) -> anyhow::Result<()> {
-        self.remove(account)
+    fn update(&self, changes: Vec<(String, Option<String>)>) -> anyhow::Result<()> {
+        secrets::SyncAccess::update(self, changes)
     }
 }
 
-fn local_vault(dir: &Path, store: &dyn SecretStore, remote: Option<&Vault>) -> anyhow::Result<Vault> {
+/// What this device has, plus the hosts whose saved password it can't read
+/// right now. Those must not stop the sync: `apply` fills them from the vault.
+fn local_vault(dir: &Path, store: &dyn SecretStore) -> anyhow::Result<(Vault, BTreeSet<String>)> {
     let meta = load_meta(dir)?;
     let hosts = JsonStore::<Host>::new(dir, "hosts.json").list()?;
     let mut secrets = BTreeMap::new();
+    let mut locked = BTreeSet::new();
     for host in &hosts {
-        // A positive matching version means Myterm already synced this item.
-        // Reuse the authenticated vault entry for merging, never for SSH login.
-        let updated_at = meta.secret_times.get(&host.id).copied().unwrap_or(0);
-        let synced = remote
-            .and_then(|v| v.secrets.get(&host.id))
-            .filter(|entry| updated_at > 0 && entry.updated_at == updated_at);
-        if let Some(entry) = synced {
-            secrets.insert(host.id.clone(), entry.clone());
-        } else if let Some(value) = store.get(&host.id)? {
-            secrets.insert(host.id.clone(), SecretEntry { value, updated_at });
+        match store.get(&host.id) {
+            Ok(Some(value)) => {
+                let updated_at = meta.secret_times.get(&host.id).copied().unwrap_or(0);
+                secrets.insert(host.id.clone(), SecretEntry { value, updated_at });
+            }
+            Ok(None) => {}
+            Err(_) => {
+                locked.insert(host.id.clone());
+            }
         }
     }
     // The real key file if this device has one, else the copy synced earlier.
@@ -366,18 +366,25 @@ fn local_vault(dir: &Path, store: &dyn SecretStore, remote: Option<&Vault>) -> a
             keys.insert(path, entry);
         }
     }
-    Ok(Vault {
+    let vault = Vault {
         hosts,
         keys,
         snippets: JsonStore::<Snippet>::new(dir, "snippets.json").list()?,
         forwards: JsonStore::<ForwardRule>::new(dir, "forwards.json").list()?,
         secrets,
         tombstones: meta.tombstones,
-    })
+    };
+    Ok((vault, locked))
 }
 
 /// Writes the merged vault to this device. Returns whether anything changed.
-fn apply(dir: &Path, store: &dyn SecretStore, merged: &Vault, local: &Vault) -> anyhow::Result<bool> {
+fn apply(
+    dir: &Path,
+    store: &dyn SecretStore,
+    merged: &Vault,
+    local: &Vault,
+    locked: &BTreeSet<String>,
+) -> anyhow::Result<bool> {
     let mut changed = false;
     if merged.hosts != local.hosts {
         JsonStore::<Host>::new(dir, "hosts.json").write(&merged.hosts)?;
@@ -392,19 +399,29 @@ fn apply(dir: &Path, store: &dyn SecretStore, merged: &Vault, local: &Vault) -> 
         changed = true;
     }
     let mut meta = load_meta(dir)?;
+    let saved_at = |meta: &SyncMeta, id: &str| meta.secret_times.get(id).copied().unwrap_or(0);
+    let mut updates = Vec::new();
     for (id, entry) in &merged.secrets {
-        if local.secrets.get(id) != Some(entry) {
-            store.set(id, &entry.value)?;
+        // A password changed here that we can't read yet beats an older copy.
+        let newer_here = locked.contains(id) && saved_at(&meta, id) > entry.updated_at;
+        if local.secrets.get(id) != Some(entry) && !newer_here {
+            updates.push((id.clone(), Some(entry.value.clone())));
             meta.secret_times.insert(id.clone(), entry.updated_at);
-            changed = true;
         }
     }
-    for id in local.secrets.keys() {
-        if !merged.secrets.contains_key(id) {
-            store.delete(id)?;
+    for id in local.secrets.keys().chain(locked) {
+        // Absent from the vault only means "removed" if someone removed it.
+        let removed = local.secrets.contains_key(id)
+            || !merged.hosts.iter().any(|h| h.id == *id)
+            || merged.tombstones.get(&secret_key(id)).is_some_and(|&at| at >= saved_at(&meta, id));
+        if !merged.secrets.contains_key(id) && removed {
+            updates.push((id.clone(), None));
             meta.secret_times.remove(id);
-            changed = true;
         }
+    }
+    if !updates.is_empty() {
+        store.update(updates)?;
+        changed = true;
     }
     // Never touch a real key file; only the app's own synced copies.
     let synced = synced_keys_dir(dir);
@@ -607,7 +624,7 @@ pub async fn sync(
 
     let (merged, changed, pushed) = match remote_text {
         None => {
-            let local = local_vault(dir, store, None)?;
+            let (local, _) = local_vault(dir, store)?;
             // Only explicit first-time setup may publish a new vault.
             let id = gh.create(&encrypt(&local, passphrase)?).await?;
             gist_id = Some(id);
@@ -615,10 +632,9 @@ pub async fn sync(
         }
         Some(text) => {
             let remote = decrypt(&text, passphrase)?;
-            let same_vault = !allow_create && gist_id == meta.gist_id;
-            let local = local_vault(dir, store, same_vault.then_some(&remote))?;
+            let (local, locked) = local_vault(dir, store)?;
             let merged = merge(local.clone(), remote.clone());
-            let changed = apply(dir, store, &merged, &local)?;
+            let changed = apply(dir, store, &merged, &local, &locked)?;
             let pushed = merged != remote;
             if pushed {
                 gh.update(gist_id.as_deref().unwrap(), &encrypt(&merged, passphrase)?).await?;
@@ -892,23 +908,45 @@ mod tests {
         fn get(&self, account: &str) -> anyhow::Result<Option<String>> {
             Ok(self.0.lock().unwrap().get(account).cloned())
         }
-        fn set(&self, account: &str, secret: &str) -> anyhow::Result<()> {
-            self.0.lock().unwrap().insert(account.into(), secret.into());
-            Ok(())
-        }
-        fn delete(&self, account: &str) -> anyhow::Result<()> {
-            self.0.lock().unwrap().remove(account);
+        fn update(&self, changes: Vec<(String, Option<String>)>) -> anyhow::Result<()> {
+            let mut secrets = self.0.lock().unwrap();
+            for (account, secret) in changes {
+                match secret {
+                    Some(secret) => secrets.insert(account, secret),
+                    None => secrets.remove(&account),
+                };
+            }
             Ok(())
         }
     }
 
+    impl MemSecrets {
+        fn set(&self, account: &str, secret: &str) -> anyhow::Result<()> {
+            self.update(vec![(account.into(), Some(secret.into()))])
+        }
+    }
+
+    /// After an app update macOS may refuse every saved password. The sync
+    /// must go on and restore them from the vault, not stop.
     #[test]
-    fn unchanged_secrets_do_not_prompt_during_sync() {
-        struct Locked;
-        impl SecretStore for Locked {
-            fn get(&self, _: &str) -> anyhow::Result<Option<String>> { anyhow::bail!("locked") }
-            fn set(&self, _: &str, _: &str) -> anyhow::Result<()> { panic!("unexpected write") }
-            fn delete(&self, _: &str) -> anyhow::Result<()> { panic!("unexpected delete") }
+    fn unreadable_passwords_are_restored_from_the_vault() {
+        /// Refuses to read an item made by another build until it is replaced.
+        #[derive(Default)]
+        struct Updated {
+            secrets: MemSecrets,
+            foreign: Mutex<BTreeSet<String>>,
+            writes: Mutex<usize>,
+        }
+        impl SecretStore for Updated {
+            fn get(&self, account: &str) -> anyhow::Result<Option<String>> {
+                anyhow::ensure!(!self.foreign.lock().unwrap().contains(account), "locked");
+                self.secrets.get(account)
+            }
+            fn update(&self, changes: Vec<(String, Option<String>)>) -> anyhow::Result<()> {
+                *self.writes.lock().unwrap() += 1;
+                self.foreign.lock().unwrap().retain(|a| !changes.iter().any(|(c, _)| c == a));
+                self.secrets.update(changes)
+            }
         }
         let dir = temp_dir();
         let mut meta = SyncMeta::default();
@@ -919,19 +957,40 @@ mod tests {
             remote.secrets.insert(id.clone(), secret("fixture", 12));
             meta.secret_times.insert(id, 12);
         }
+        // Changed on this device after the last sync, and not in the vault yet.
+        meta.secret_times.insert("test-0".into(), 13);
+        // Forgotten on another device.
+        remote.secrets.remove("test-1");
+        remote.tombstones.insert(secret_key("test-1"), 20);
+        // Saved here, never synced.
+        remote.secrets.remove("test-2");
         JsonStore::<Host>::new(&dir, "hosts.json").write(&remote.hosts).unwrap();
         save_meta(&dir, &meta).unwrap();
-        let local = local_vault(&dir, &Locked, Some(&remote)).unwrap();
-        assert_eq!(local.secrets, remote.secrets);
-        assert!(!apply(&dir, &Locked, &remote, &local).unwrap());
-        assert!(local_vault(&dir, &Locked, None).is_err());
-        meta.secret_times.insert("test-0".into(), 13);
-        save_meta(&dir, &meta).unwrap();
-        assert!(local_vault(&dir, &Locked, Some(&remote)).is_err());
-        let keys = MemSecrets::default();
-        keys.set("test-0", "edited").unwrap();
-        let changed = local_vault(&dir, &keys, Some(&remote)).unwrap();
-        assert_eq!(changed.secrets["test-0"], secret("edited", 13));
+
+        let store = Updated::default();
+        store.foreign.lock().unwrap().extend(meta.secret_times.keys().cloned());
+        let (local, locked) = local_vault(&dir, &store).unwrap();
+        assert_eq!((local.secrets.len(), locked.len()), (0, 295));
+        let merged = merge(local.clone(), remote.clone());
+        assert!(apply(&dir, &store, &merged, &local, &locked).unwrap());
+        assert_eq!(*store.writes.lock().unwrap(), 1, "one Keychain write");
+        assert_eq!(store.get("test-9").unwrap().as_deref(), Some("fixture"));
+        assert!(store.get("test-0").is_err(), "a newer local password must not be replaced");
+        assert!(store.get("test-2").is_err(), "an unsynced password must not be dropped");
+        let times = load_meta(&dir).unwrap().secret_times;
+        assert_eq!((times.get("test-0"), times.get("test-1"), times.get("test-2")), (Some(&13), None, Some(&12)));
+
+        // Nothing left to do next time, and nothing was lost from the vault.
+        let (local, locked) = local_vault(&dir, &store).unwrap();
+        let merged = merge(local.clone(), remote.clone());
+        assert_eq!(merged.secrets, remote.secrets);
+        assert!(!apply(&dir, &store, &merged, &local, &locked).unwrap());
+        assert_eq!(locked, BTreeSet::from(["test-0".into(), "test-2".into()]));
+
+        // Once the newer password is readable, it wins and goes to the vault.
+        store.update(vec![("test-0".into(), Some("edited".into()))]).unwrap();
+        let (local, _) = local_vault(&dir, &store).unwrap();
+        assert_eq!(merge(local, remote).secrets["test-0"], secret("edited", 13));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

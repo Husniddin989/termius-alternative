@@ -289,7 +289,7 @@ async fn sync_now(state: State<'_, AppState>, request_access: Option<bool>) -> C
     }
     let access = secrets::SyncAccess::new(request_access.unwrap_or(false));
     let credential = |account, label| {
-        access.read(account, label).map_err(err)?
+        access.credential(account, label).map_err(err)?
             .ok_or_else(|| "Missing sync credentials. Turn sync off and set it up again.".to_string())
     };
     let credentials = credential(sync::TOKEN_ACCOUNT, "the GitHub token")

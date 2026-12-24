@@ -6,7 +6,7 @@ import { KeyIcon, SearchIcon } from "./icons";
 
 const fonts = ["Menlo", "Monaco", "SF Mono", "Courier New", "monospace"];
 const defaults = {
-  width: 248, ui: 14, size: 14, font: "Menlo", enabled: true, custom: false,
+  width: 248, ui: 14, size: 14, font: "Menlo", highlight: false, custom: false,
   palette: ["#10151d", "#19212d", "#e6eef6", "#73e2c1"],
   tones: ["#ff7479", "#ffce39", "#8cdb70", "#64afff", "#a49bff", "#ec79b7"],
 };
@@ -21,7 +21,7 @@ function initial(): Prefs {
     if (!p || !fonts.includes(p.font) || ![p.width,p.ui,p.size].every(Number.isFinite) ||
         p.tones.length !== 6 || p.palette.length !== 4 ||
         ![...p.palette,...p.tones].every(v => /^#[0-9a-f]{6}$/i.test(v))) return defaults;
-    return {...p, width:clamp(p.width,214,320), ui:clamp(p.ui,12,16), size:clamp(p.size,12,24)};
+    return {...defaults, ...p, width:clamp(p.width,214,320), ui:clamp(p.ui,12,16), size:clamp(p.size,12,24)};
   } catch { return defaults; }
 }
 export function useMacDesign(midnight: boolean) {
@@ -89,11 +89,11 @@ export function MacAppearance() {
     </section>
     <section className="settings-card mac-appearance">
       <label className="setting-row"><strong>Keyword highlighting</strong>
-        <input type="checkbox" checked={p.enabled} onChange={e=>update({enabled:e.target.checked})}/></label>
-      {p.enabled && <div className="pref-grid">{labels.map((name,i)=>picker("tones",name,i))}</div>}
+        <input type="checkbox" checked={p.highlight} onChange={e=>update({highlight:e.target.checked})}/></label>
+      {p.highlight && <div className="pref-grid">{labels.map((name,i)=>picker("tones",name,i))}</div>}
       <div className="terminal-preview">{log.map(line=>{
         let end=0;
-        return <div key={line}>{p.enabled && matches(line).map(({start,length,kind})=>{
+        return <div key={line}>{p.highlight && matches(line).map(({start,length,kind})=>{
           const before=line.slice(end,start);end=start+length;
           return <span key={start}>{before}<span style={{color:p.tones[kind]}}>{line.slice(start,end)}</span></span>;
         })}{line.slice(end)}</div>;

@@ -122,7 +122,7 @@ export default function App() {
     aiIncludeOutput: false,
     librarySeeded: true,
     libraryVersion: LIBRARY_VERSION,
-    persistentSsh: false,
+    tmuxSessions: false,
     theme: storedThemeId(),
   });
   const [theme, setTheme] = useState<Theme>(() => applyTheme(storedThemeId()));
@@ -211,7 +211,7 @@ export default function App() {
   };
 
   const openTerminal = async (host: Host) => {
-    const session = await connectWith(host, (req) => SshSession.open(req, settings.persistentSsh));
+    const session = await connectWith(host, (req) => SshSession.open(req, settings.tmuxSessions));
     if (!session) return;
     const os = session.os ?? host.os ?? null;
     setTabs((t) => [...t, { key: session.id, title: host.label, os, host, session, closed: false, lost: false }]);
@@ -285,7 +285,7 @@ export default function App() {
         }
         const resumeId = tab.lost ? tab.session.resumeId : null;
         const session = host
-          ? await connectWith(host, (req) => SshSession.open(req, !!resumeId || settings.persistentSsh, resumeId), { silent })
+          ? await connectWith(host, (req) => SshSession.open(req, !!resumeId || settings.tmuxSessions, resumeId), { silent })
           : await SshSession.openLocal();
         if (!session) return;
         if (cancelled.current.has(key)) {
@@ -306,7 +306,7 @@ export default function App() {
         reconnecting.current.delete(key);
       }
     },
-    [connectWith, settings.persistentSsh],
+    [connectWith, settings.tmuxSessions],
   );
 
   // Android: a foreground service keeps the app alive while sessions are open.
